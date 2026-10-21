@@ -331,6 +331,9 @@ func TestApplySeedJSONTables_RetriesOutOfOrderForeignKeys(t *testing.T) {
 	`); err != nil {
 		t.Fatalf("creating scratch tables failed: %v", err)
 	}
+	// Left behind, they make the next Migrate on this database take it for
+	// an untracked install and skip the baseline.
+	defer func() { _, _ = db.Exec("DROP TABLE seed_child, seed_parent") }()
 
 	files := fstest.MapFS{
 		"seed_child/default.json":  {Data: []byte(`{"rows": [{"id": 1, "parent_id": 100}]}`)},
@@ -368,6 +371,9 @@ func TestApplySeedJSONTables_UnresolvableForeignKey(t *testing.T) {
 	`); err != nil {
 		t.Fatalf("creating scratch tables failed: %v", err)
 	}
+	// Left behind, they make the next Migrate on this database take it for
+	// an untracked install and skip the baseline.
+	defer func() { _, _ = db.Exec("DROP TABLE seed_child, seed_parent") }()
 
 	// parent_id 999 never gets inserted anywhere, so this can never resolve.
 	files := fstest.MapFS{
