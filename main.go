@@ -10,11 +10,11 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"runtime/debug"
 	"strings"
 	"syscall"
 	"time"
 
+	"erupe-ce/common/buildinfo"
 	"erupe-ce/common/gametime"
 	cfg "erupe-ce/config"
 	"erupe-ce/server/api"
@@ -36,17 +36,6 @@ func cleanDB(db *sqlx.DB) {
 	_ = db.MustExec("DELETE FROM guilds")
 	_ = db.MustExec("DELETE FROM characters")
 	_ = db.MustExec("DELETE FROM users")
-}
-
-var Commit = func() string {
-	if info, ok := debug.ReadBuildInfo(); ok {
-		for _, setting := range info.Settings {
-			if setting.Key == "vcs.revision" {
-				return setting.Value[:7]
-			}
-		}
-	}
-	return "unknown"
 }
 
 func setupDiscordBot(config *cfg.Config, logger *zap.Logger) *discordbot.DiscordBot {
@@ -108,7 +97,7 @@ func main() {
 		}
 	}
 
-	logger.Info(fmt.Sprintf("Starting Erupe (9.6.1-%s)", Commit()))
+	logger.Info(fmt.Sprintf("Starting Erupe (%s-%s)", buildinfo.Version, buildinfo.Commit()))
 	logger.Info(fmt.Sprintf("Client Mode: %s (%d)", config.ClientMode, config.RealClientMode))
 	for key, replacement := range cfg.DeprecatedKeys() {
 		logger.Warn(fmt.Sprintf("config.json: %s is deprecated and ignored; use %s instead", key, replacement))

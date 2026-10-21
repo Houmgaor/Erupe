@@ -1,0 +1,29 @@
+{
+  "RT_GROUP_ICON": {
+    "APP": {
+      "0000": "../erupe.ico"
+    }
+  },
+  "RT_VERSION": {
+    "#1": {
+      "0000": {
+        "fixed": {
+          "file_version": "9.6.1.0",
+          "product_version": "9.6.1.0"
+        },
+        "info": {
+          "0409": {
+            "CompanyName": "The Erupe Developers",
+            "FileDescription": "Erupe - Monster Hunter Frontier server emulator",
+            "FileVersion": "9.6.1",
+            "InternalName": "erupe-ce",
+            "LegalCopyright": "MIT License, Copyright (c) 2019-2026 The Erupe Developers and contributors",
+            "OriginalFilename": "erupe-ce.exe",
+            "ProductName": "Erupe-CE",
+            "ProductVersion": "9.6.1"
+          }
+        }
+      }
+    }
+  }
+}
