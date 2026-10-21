@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Windows release builds carry the Erupe version in the `.exe` file properties (#45); `/version` and `/v2/server/info` now report it too, and the startup log takes it from the build instead of a hardcoded string.
+
 ### Fixed
 
 - Diva Defense interception reward list (felyne attendant, "Check & Claim Rewards") used a `u32` count and 12-byte entries; the client expects a header byte, `u16` counts, 11-byte entries and a ranking section, so it read past the response and corrupted the character's save (HR reset, garbled name) (#46).

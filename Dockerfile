@@ -7,7 +7,10 @@ COPY go.mod go.sum ./
 RUN go mod download
 
 COPY . .
-RUN CGO_ENABLED=0 go build -o erupe-ce .
+# Release images pass VERSION (e.g. 9.6.2); without it the source default is kept.
+ARG VERSION=
+RUN if [ -n "$VERSION" ]; then LDFLAGS="-X erupe-ce/common/buildinfo.Version=$VERSION"; fi; \
+    CGO_ENABLED=0 go build -ldflags "$LDFLAGS" -o erupe-ce .
 
 # Runtime stage
 FROM alpine:3.21

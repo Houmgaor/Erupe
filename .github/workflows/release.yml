@@ -44,8 +44,17 @@ jobs:
     - name: Download dependencies
       run: go mod download
 
+    - name: Set version
+      run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+
+    - name: Stamp Windows version resource
+      if: matrix.goos == 'windows'
+      run: |
+        go run github.com/tc-hib/go-winres@v0.3.3 make --in winres/winres.json --arch ${{ matrix.goarch }} \
+          --product-version "$VERSION" --file-version "$VERSION"
+
     - name: Build
-      run: env GOOS=${{ matrix.goos }} GOARCH=${{ matrix.goarch }} go build -v -o ${{ matrix.binary }}
+      run: env GOOS=${{ matrix.goos }} GOARCH=${{ matrix.goarch }} go build -v -ldflags "-X erupe-ce/common/buildinfo.Version=$VERSION" -o ${{ matrix.binary }}
 
     - name: Build binsync
       run: env GOOS=${{ matrix.goos }} GOARCH=${{ matrix.goarch }} go build -v -o ${{ matrix.binsync }} ./cmd/binsync/
@@ -99,6 +108,8 @@ jobs:
         push: true
         tags: ${{ steps.meta.outputs.tags }}
         labels: ${{ steps.meta.outputs.labels }}
+        build-args: |
+          VERSION=${{ steps.meta.outputs.version }}
 
     - name: Generate artifact attestation
       uses: actions/attest-build-provenance@v3
