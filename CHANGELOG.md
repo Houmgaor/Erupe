@@ -20,9 +20,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `questconv export --verify` compares what the client reads from the original and recompiled quest (`ClientQuestView`, independent of section placement) and reports original data no section reads; it compares scenarios chunk by chunk after JKR decompression, so a recompressed chunk no longer counts as a mismatch, and reports recompile errors (`verify_compile_error`) apart from content mismatches. New opt-in `TestRetailRoundTrip` (`ERUPE_RETAIL_BIN=<dir>`) measures the `.bin` → JSON → `.bin` round trip on real data against a recorded baseline: 54,964 of 54,977 quests and 9,166 of 145,376 scenarios survive (#40).
 
+## [9.6.2] - 2026-10-21
+
+### Added
+
+- Windows release builds carry the Erupe version in the `.exe` file properties (#45); `/version` and `/v2/server/info` now report it too, and the startup log takes it from the build instead of a hardcoded string.
+
+### Fixed
+
+- Diva Defense interception reward list (felyne attendant, "Check & Claim Rewards") used a `u32` count and 12-byte entries; the client expects a header byte, `u16` counts, 11-byte entries and a ranking section, so it read past the response and corrupted the character's save (HR reset, garbled name) (#46).
+
+## [9.6.1] - 2026-09-27
+
+### Deprecated
+
+- `DisableSoftCrash` (misleading name) is ignored, as it has been since 9.4.0 despite that release's notes; Erupe now warns about it at startup. Use `DisableShutdownCountdown`.
+
 ### Removed
 
 - Releases no longer attach `SCHEMA.sql`: it was only the `0001` baseline, without the later migrations, and the schema is embedded in the binary and applied automatically.
+
+### Fixed
+
+- Migrations apply again on a database created as WIN1252 (#25): `0026` had katakana in a comment, which PostgreSQL rejects before running the statement, so the server would not start. Migration files are now plain ASCII, a test keeps them that way (the same failure came from an arrow in `0002` in #198), and startup warns when the database encoding is not UTF8, since Japanese seeds and game text cannot be stored there either.
+- Data race on the channel's session map: login and logout read its size for the player count without the lock, which could corrupt the count under concurrent logins and made `TestConcurrent_MultipleSessionsSaving` flaky under `-race`.
 
 ## [9.6.0] - 2026-09-27
 

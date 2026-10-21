@@ -2,7 +2,9 @@
 
 ## Point of current development
 
-The project is currently developed under <https://github.com/ZeruLight/Erupe>
+The project is currently developed under <https://github.com/Houmgaor/Erupe>.
+
+The previous home, <https://github.com/Mezeporta/Erupe> (formerly ZeruLight/Erupe), was archived on July 17, 2026 and is read-only.
 
 ## History of development
 
@@ -32,7 +34,6 @@ Development of this project dates back to 2019, and was developed under various 
 * Repository created: March 6, 2020
 * Public commits: March 4-12, 2020 (9 days of visible development)
 * Total commits: 142
-* Status: Still active closed source
 
 The original developers created this as an educational project to learn server emulation. This version established the fundamental architecture that all subsequent versions built upon.
 
@@ -90,7 +91,7 @@ This version focused on making the server accessible to the broader community an
 
 <https://github.com/ZeruLight/Erupe> (now <https://github.com/Mezeporta/Erupe>)
 
-**Major feature expansion and maturation** (March 24, 2022 - Present):
+**Major feature expansion and maturation** (March 24, 2022 - July 17, 2026):
 
 **Version 9.0.0 (August 2022)** - Major systems implementation:
 
@@ -130,7 +131,7 @@ This version focused on making the server accessible to the broader community an
 * Mail system improvements
 * Logging and broadcast function overhauls
 
-**Unreleased/Current (2023-2025)** - Stability and quality improvements:
+**Version 9.3.0 (March 2026)** - Stability and quality improvements (developed 2023-2026):
 
 * Comprehensive production logging for all save operations
 * Session lifecycle tracking with metrics
@@ -147,10 +148,9 @@ This version focused on making the server accessible to the broader community an
 **Technical Details:**
 
 * Repository created: March 24, 2022
-* Latest activity: January 2025 (actively maintained)
-* Total commits: 1,295+
-* Contributors: 20+
-* Releases: 9 major releases
+* Archived: July 17, 2026 (read-only); last release 9.4.1 (July 2026)
+* Main developer: wish (sekaiwish), 2022-2025
+* Releases: 9.0.0 to 9.4.1
 * Multi-version support: Season 6.0 to ZZ
 * Multi-platform: PC, PS3, PS Vita, Wii U (up to Z2)
 
@@ -160,37 +160,35 @@ This version transformed Erupe from a proof-of-concept into a feature-complete, 
 
 <https://github.com/sekaiwish/Erupe>
 
-**Recent fork** (November 10, 2024):
-
-* Fork of Mezeporta/Erupe
-* Total commits: 1,260
-* Purpose and specific contributions: Unknown (recently created)
-
-This is a recent fork and its specific goals or contributions are not yet documented.
+Personal fork of Mezeporta/Erupe by sekaiwish (wish), the main ZeruLight/Mezeporta developer, created November 10, 2024. It has seen no activity since.
 
 ### Houmgaor / Mogapédia (2025-present)
 
-<https://github.com/Mezeporta/Erupe> (continued from ZeruLight/Mezeporta)
+<https://github.com/Houmgaor/Erupe>
 
-Houmgaor, maintainer of the French MH community Mogapédia, took over active development with a focus on engineering quality and production reliability. Key contributions:
+Houmgaor, maintainer of the French MH community Mogapédia, contributed to Mezeporta/Erupe from September 2025 (releases 9.3.0 to 9.4.1), with a focus on engineering quality and production reliability. After Mezeporta/Erupe was archived in July 2026, development continued in Houmgaor/Erupe (releases 9.4.2 onward). Key contributions:
 
 * Shift-left quality gates: mandatory race-detector CI, coverage floor (≥50%), `golangci-lint`, mock repo pattern for unit tests without a database
 * Savedata integrity: SHA-256 checksums, rotating backups, transparent corruption recovery
 * Operator tooling: interactive setup wizard, live dashboard, protocol bot for integration testing
 * New game systems: Event Tent campaigns, JSON quest files, JSON Hunting Road config, achievement rank-up notifications, Diva Defense point accumulation
+* Hunting Tournament, rookie and return guilds, Diva Defense guild interception maps
+* Save transfer between servers (`saveutil`, import API), French and Spanish server translations
+* Operator REST API (`/v2/admin`), game-file patch tree hosting, remote quest data sync (`binsync`)
 
 ## Authorship of the code
 
 Authorship is assigned for each commit within the git history, which is stored in these git repos:
 
-* <https://github.com/ZeruLight/Erupe>
+* <https://github.com/Houmgaor/Erupe>
+* <https://github.com/Mezeporta/Erupe> (formerly ZeruLight/Erupe, archived)
 * <https://github.com/Ellie42/Erupe>
 * <https://github.com/ricochhet/Erupe-Legacy>
 * <https://github.com/xl3lackout/Erupe>
 
 Note the divergence between Ellie42's branch and xl3lackout's where history has been lost.
 
-Unfortunately, we have no detailed information on the history of Erupe before 2022.
+Public history before 2022 is limited to the Cappuccino repositories above; the Einherjar Team period has none.
 If somebody can provide information, please contact us, so that we can make this history available.
 
 ## Exceptions with third-party libraries

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"errors"
+	"erupe-ce/common/buildinfo"
 	"erupe-ce/common/gametime"
 	"erupe-ce/common/mhfcourse"
 	cfg "erupe-ce/config"
@@ -154,13 +155,18 @@ func (s *APIServer) newAuthData(userID uint32, userRights uint32, userTokenID ui
 type VersionResponse struct {
 	ClientMode string `json:"clientMode"`
 	Name       string `json:"name"`
+	Version    string `json:"version"`
+	Commit     string `json:"commit"`
 }
 
-// Version handles GET /version and returns the server name and client mode.
+// Version handles GET /version and returns the server name, client mode and
+// the Erupe build (release version and git commit).
 func (s *APIServer) Version(w http.ResponseWriter, r *http.Request) {
 	resp := VersionResponse{
 		ClientMode: s.erupeConfig.ClientMode,
 		Name:       "Erupe-CE",
+		Version:    buildinfo.Version,
+		Commit:     buildinfo.Commit(),
 	}
 	w.Header().Add("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(resp)
@@ -177,6 +183,8 @@ type ServerInfoResponse struct {
 	ManifestID string `json:"manifestId"`
 	// Name is the server software name.
 	Name string `json:"name"`
+	// Version is the Erupe release version (e.g. "9.6.2").
+	Version string `json:"version"`
 }
 
 // ServerInfo handles GET /v2/server/info, returning the server's configured
@@ -187,6 +195,7 @@ func (s *APIServer) ServerInfo(w http.ResponseWriter, r *http.Request) {
 		ClientMode: clientMode,
 		ManifestID: strings.ToLower(strings.ReplaceAll(clientMode, ".", "")),
 		Name:       "Erupe-CE",
+		Version:    buildinfo.Version,
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(resp)
