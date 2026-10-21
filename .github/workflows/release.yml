@@ -79,6 +79,9 @@ jobs:
   docker:
     name: Build and Push Docker Image
     runs-on: ubuntu-latest
+    outputs:
+      # First pushed tag (lowercase, no "v"), e.g. ghcr.io/houmgaor/erupe:9.6.2
+      image: ${{ fromJSON(steps.meta.outputs.json).tags[0] }}
 
     steps:
     - name: Checkout repository
@@ -142,7 +145,7 @@ jobs:
           This release is also available as a Docker image:
 
           ```bash
-          docker pull ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ github.ref_name }}
+          docker pull ${{ needs.docker.outputs.image }}
           ```
         append_body: true
         files: |
