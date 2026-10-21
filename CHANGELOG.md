@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [9.6.2] - 2026-10-21
+
 ### Added
 
 - Windows release builds carry the Erupe version in the `.exe` file properties (#45); `/version` and `/v2/server/info` now report it too, and the startup log takes it from the build instead of a hardcoded string.
