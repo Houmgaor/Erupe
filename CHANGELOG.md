@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Quest loading slow since 9.5.0 on installs that keep their data in `bin/` (#38): the data directory was re-resolved on every quest, scenario and save load, each time reading the whole `bin/quests` listing (about 55,000 files, ~15 ms per call), so a quest board page after a restart could time out. The directory is now resolved once at config load, and the check stops at the first file. Workaround on older versions: set `"BinPath": "./bin"`.
 - Quests compiled from JSON now have the structure the client expects: a 0xC0-byte header (the main quest properties overlapped header fields 0x86–0xBF), separate counts for area mappings, facilities, gathering points and transitions (0x7D–0x7F were written as 0), terminated large monster and map section lists, and valid pointers for the quest area, messages, respawn points and fishing spots (null, or pointing into the supply box, before). Roman numerals Ⅰ–Ⅹ are written with the CP932 codes retail text uses.
+- Release notes gave a `docker pull` command for a tag that doesn't exist (`ghcr.io/Houmgaor/Erupe:v9.6.2`); they now name the first tag the release pushed (`ghcr.io/houmgaor/erupe:9.6.2`).
 
 ### Changed
 
