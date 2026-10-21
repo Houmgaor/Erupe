@@ -12,7 +12,7 @@ Development of this project dates back to 2019, and was developed under various 
 
 ### Cappuccino (Fist/Ando/Ellie42) - "The Erupe Developers" (2019-2020)
 
-<https://github.com/Ellie42/Erupe> / <https://github.com/ricochhet/Erupe-Legacy>
+<https://github.com/Ellie42/Erupe>
 
 **Initial proof-of-concept** and foundational work:
 
@@ -32,8 +32,7 @@ Development of this project dates back to 2019, and was developed under various 
 **Technical Details:**
 
 * Repository created: March 6, 2020
-* Public commits: March 4-12, 2020 (9 days of visible development)
-* Total commits: 142
+* Commits: December 19, 2019 - March 12, 2020 (142 commits)
 
 The original developers created this as an educational project to learn server emulation. This version established the fundamental architecture that all subsequent versions built upon.
 
@@ -178,22 +177,25 @@ Houmgaor, maintainer of the French MH community Mogapédia, contributed to Mezep
 
 ## Authorship of the code
 
-Authorship is assigned for each commit within the git history, which is stored in these git repos:
+Authorship is assigned per commit in this repository's git history, which runs
+unbroken from the first commit (December 19, 2019):
 
-* <https://github.com/Houmgaor/Erupe>
-* <https://github.com/Mezeporta/Erupe> (formerly ZeruLight/Erupe, archived)
-* <https://github.com/Ellie42/Erupe>
-* <https://github.com/ricochhet/Erupe-Legacy>
-* <https://github.com/xl3lackout/Erupe>
+* December 2019 - March 2020: the Cappuccino commits, as in
+  <https://github.com/Ellie42/Erupe>.
+* March 2020 - February 2022: the Einherjar Team's work has no history of its
+  own. It arrives as a single commit, "Reupload" (February 25, 2022, by
+  xl3lackout, as in <https://github.com/xl3lackout/Erupe>), on top of the last
+  Cappuccino commit. `git blame` credits xl3lackout for that code.
+* From 2022: Mezeporta/Erupe (formerly ZeruLight/Erupe, archived), then
+  <https://github.com/Houmgaor/Erupe>.
 
-Note the divergence between Ellie42's branch and xl3lackout's where history has been lost.
+The tag `archive/original-history` keeps the branch where this history was
+reconnected.
 
-Public history before 2022 is limited to the Cappuccino repositories above; the Einherjar Team period has none.
-If somebody can provide information, please contact us, so that we can make this history available.
+If somebody has information about the Einherjar Team period, please contact
+us, so that we can make this history available.
 
-## Exceptions with third-party libraries
+## Third-party libraries
 
-The third-party libraries have their own way of addressing authorship and the authorship of commits importing/updating
-a third-party library reflects who did the importing instead of who wrote the code within the commit.
-
-The authors of third-party libraries are not explicitly mentioned, and usually is possible to obtain from the files belonging to the third-party libraries.
+Dependencies are Go modules declared in `go.mod`; their code is not committed
+here. Their authorship and licenses are in their own repositories.
