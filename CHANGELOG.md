@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Release notes gave a `docker pull` command for a tag that doesn't exist (`ghcr.io/Houmgaor/Erupe:v9.6.2`); they now name the first tag the release pushed (`ghcr.io/houmgaor/erupe:9.6.2`).
+
 ## [9.6.2] - 2026-10-21
 
 ### Added
