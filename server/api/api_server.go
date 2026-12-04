@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"erupe-ce/server/gamecontrol"
 	"erupe-ce/server/patchtree"
 
 	"github.com/gorilla/handlers"
@@ -38,6 +39,11 @@ type APIServer struct {
 	httpServer     *http.Server
 	startTime      time.Time
 	isShuttingDown bool
+
+	// gameControl is wired after the channel servers start (see main.go).
+	// It gives the operator API access to live, in-memory game state.
+	gameControlMu sync.RWMutex
+	gameControl   gamecontrol.Control
 }
 
 // NewAPIServer creates a new Server type.

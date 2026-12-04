@@ -71,6 +71,11 @@ func (s *APIServer) registerAdminRoutes(v2 *mux.Router) {
 	admin.HandleFunc("/events/{type}", s.AdminStartEvent).Methods("PUT")
 	admin.HandleFunc("/events/{type}", s.AdminStopEvent).Methods("DELETE")
 
+	admin.HandleFunc("/players", s.AdminListPlayers).Methods("GET")
+	admin.HandleFunc("/raviente", s.AdminRaviente).Methods("GET")
+	admin.HandleFunc("/raviente/start", s.AdminStartRaviente).Methods("PUT", "POST")
+	admin.HandleFunc("/raviente/stop", s.AdminStopRaviente).Methods("DELETE", "POST")
+
 	admin.HandleFunc("/content/reload", s.AdminReloadContent).Methods("POST")
 }
 

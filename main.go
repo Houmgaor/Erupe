@@ -403,6 +403,9 @@ func main() {
 		for _, c := range channels {
 			c.Registry = registry
 		}
+		if ApiServer != nil {
+			ApiServer.SetGameControl(registry)
+		}
 	}
 
 	logger.Info("Finished starting Erupe")
