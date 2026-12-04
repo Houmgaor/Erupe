@@ -354,6 +354,9 @@ func parseChatCommand(s *Session, command string) {
 					case "start":
 						if s.server.raviente.register[1] == 0 {
 							s.server.raviente.register[1] = s.server.raviente.register[3]
+							s.logger.Debug("Raviente start requested",
+								zap.Uint32("post_time", s.server.raviente.register[3]),
+								zap.Uint32("start_time", s.server.raviente.register[1]))
 							sendServerChatMessage(s, s.I18n().commands.ravi.start.success)
 							s.notifyRavi()
 						} else {

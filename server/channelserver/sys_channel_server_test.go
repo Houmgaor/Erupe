@@ -439,7 +439,7 @@ func TestSeason(t *testing.T) {
 func TestRaviMultiplier(t *testing.T) {
 	server := createTestServer()
 
-	// Create a Raviente semaphore (name must end with "3" for getRaviSemaphore)
+	// Create a Raviente semaphore (any "hs_l0" prefix is a match)
 	conn := &mockConn{}
 	hostSession := createTestSessionForServer(server, conn, 1, "RaviHost")
 
