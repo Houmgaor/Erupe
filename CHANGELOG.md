@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Operator API for live game state: `GET /v2/admin/players`, `GET /v2/admin/raviente`, `PUT|POST /v2/admin/raviente/start` and `DELETE|POST /v2/admin/raviente/stop`. A `GameControl` bridge lets the API reach the in-memory channel servers without depending on channel internals.
+- New `erupe-cli` operator client: `login`, `status`, `players`, and `ravi status|start|stop`, talking to the HTTP API only.
 
 ### Fixed
 
