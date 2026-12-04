@@ -42,7 +42,7 @@ func main() {
 }
 
 func usage(w io.Writer) {
-	fmt.Fprint(w, `erupe-cli - operator client for the Erupe HTTP API
+	_, _ = fmt.Fprint(w, `erupe-cli - operator client for the Erupe HTTP API
 
 Usage:
   erupe-cli [--server URL] [--token TOKEN] [--json] <command> [options]
@@ -83,7 +83,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "ravi":
 		return cmdRavi(args[1:], stdout, stderr)
 	default:
-		fmt.Fprintf(stderr, "unknown command %q\n\n", args[0])
+		writef(stderr, "unknown command %q\n\n", args[0])
 		usage(stderr)
 		return 2
 	}
@@ -134,12 +134,12 @@ func cmdLogin(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	if *username == "" {
-		fmt.Fprintln(stderr, "login: --username is required")
+		writeln(stderr, "login: --username is required")
 		return 2
 	}
 	pass := firstNonEmpty(*password, os.Getenv("ERUPE_PASSWORD"))
 	if pass == "" {
-		fmt.Fprintln(stderr, "login: provide --password or ERUPE_PASSWORD")
+		writeln(stderr, "login: provide --password or ERUPE_PASSWORD")
 		return 2
 	}
 
@@ -149,11 +149,11 @@ func cmdLogin(args []string, stdout, stderr io.Writer) int {
 	}
 	if _, err := client.request(http.MethodPost, "/v2/login",
 		map[string]string{"username": *username, "password": pass}, &resp); err != nil {
-		fmt.Fprintf(stderr, "login failed: %v\n", err)
+		writef(stderr, "login failed: %v\n", err)
 		return 1
 	}
 	if resp.Token == "" {
-		fmt.Fprintln(stderr, "login failed: empty token in response")
+		writeln(stderr, "login failed: empty token in response")
 		return 1
 	}
 
@@ -161,11 +161,11 @@ func cmdLogin(args []string, stdout, stderr io.Writer) int {
 	cfg.Server = client.server
 	cfg.Token = resp.Token
 	if err := saveConfig(cfg); err != nil {
-		fmt.Fprintf(stderr, "login succeeded but saving the token failed: %v\n", err)
-		fmt.Fprintf(stderr, "set ERUPE_API_TOKEN=%s to use it for this session\n", resp.Token)
+		writef(stderr, "login succeeded but saving the token failed: %v\n", err)
+		writef(stderr, "set ERUPE_API_TOKEN=%s to use it for this session\n", resp.Token)
 		return 1
 	}
-	fmt.Fprintf(stdout, "Logged in as %s. Token saved to %s.\n", *username, configPath())
+	writef(stdout, "Logged in as %s. Token saved to %s.\n", *username, configPath())
 	return 0
 }
 
@@ -181,7 +181,7 @@ func cmdStatus(args []string, stdout, stderr io.Writer) int {
 	var health map[string]interface{}
 	_, err := client.request(http.MethodGet, "/health", nil, &health)
 	if err != nil {
-		fmt.Fprintf(stderr, "health check failed: %v\n", err)
+		writef(stderr, "health check failed: %v\n", err)
 		return 1
 	}
 	var version struct {
@@ -191,7 +191,7 @@ func cmdStatus(args []string, stdout, stderr io.Writer) int {
 		ClientMode string `json:"clientMode"`
 	}
 	if _, err := client.request(http.MethodGet, "/v2/version", nil, &version); err != nil {
-		fmt.Fprintf(stderr, "version request failed: %v\n", err)
+		writef(stderr, "version request failed: %v\n", err)
 		return 1
 	}
 
@@ -199,10 +199,10 @@ func cmdStatus(args []string, stdout, stderr io.Writer) int {
 		printJSON(stdout, map[string]interface{}{"health": health, "version": version})
 		return 0
 	}
-	fmt.Fprintf(stdout, "Server:      %s\n", client.server)
-	fmt.Fprintf(stdout, "Health:      %v\n", health["status"])
-	fmt.Fprintf(stdout, "Version:     %s %s (%s)\n", version.Name, version.Version, version.Commit)
-	fmt.Fprintf(stdout, "Client mode: %s\n", version.ClientMode)
+	writef(stdout, "Server:      %s\n", client.server)
+	writef(stdout, "Health:      %v\n", health["status"])
+	writef(stdout, "Version:     %s %s (%s)\n", version.Name, version.Version, version.Commit)
+	writef(stdout, "Client mode: %s\n", version.ClientMode)
 	return 0
 }
 
@@ -226,21 +226,21 @@ func cmdPlayers(args []string, stdout, stderr io.Writer) int {
 	}
 	raw, err := client.request(http.MethodGet, "/v2/admin/players", nil, &resp)
 	if err != nil {
-		fmt.Fprintf(stderr, "players: %v\n", err)
+		writef(stderr, "players: %v\n", err)
 		return 1
 	}
 	if g.json {
-		fmt.Fprintln(stdout, string(raw))
+		writeln(stdout, string(raw))
 		return 0
 	}
 	if len(resp.Players) == 0 {
-		fmt.Fprintln(stdout, "No players connected.")
+		writeln(stdout, "No players connected.")
 		return 0
 	}
 	tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "CHAR ID\tNAME\tCHANNEL\tSTAGE\tPLAYTIME")
+	writeln(tw, "CHAR ID\tNAME\tCHANNEL\tSTAGE\tPLAYTIME")
 	for _, p := range resp.Players {
-		fmt.Fprintf(tw, "%d\t%s\t%d\t%s\t%s\n",
+		writef(tw, "%d\t%s\t%d\t%s\t%s\n",
 			p.CharID, p.Name, p.ChannelPort, p.StageID, formatPlaytime(p.Playtime))
 	}
 	_ = tw.Flush()
@@ -249,7 +249,7 @@ func cmdPlayers(args []string, stdout, stderr io.Writer) int {
 
 func cmdRavi(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "ravi: expected status, start or stop")
+		writeln(stderr, "ravi: expected status, start or stop")
 		return 2
 	}
 	switch args[0] {
@@ -260,7 +260,7 @@ func cmdRavi(args []string, stdout, stderr io.Writer) int {
 	case "stop":
 		return cmdRaviStop(args[1:], stdout, stderr)
 	default:
-		fmt.Fprintf(stderr, "ravi: unknown subcommand %q\n", args[0])
+		writef(stderr, "ravi: unknown subcommand %q\n", args[0])
 		return 2
 	}
 }
@@ -291,17 +291,17 @@ func cmdRaviStatus(args []string, stdout, stderr io.Writer) int {
 	}
 	raw, err := client.request(http.MethodGet, "/v2/admin/raviente", nil, &resp)
 	if err != nil {
-		fmt.Fprintf(stderr, "ravi status: %v\n", err)
+		writef(stderr, "ravi status: %v\n", err)
 		return 1
 	}
 	if g.json {
-		fmt.Fprintln(stdout, string(raw))
+		writeln(stdout, string(raw))
 		return 0
 	}
 	tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "CHANNEL\tSEMAPHORE\tPLAYERS\tSTARTED\tMULTIPLIER\tPOST\tSTART")
+	writeln(tw, "CHANNEL\tSEMAPHORE\tPLAYERS\tSTARTED\tMULTIPLIER\tPOST\tSTART")
 	for _, c := range resp.Channels {
-		fmt.Fprintf(tw, "%d\t%s\t%d\t%v\t%.2fx\t%d\t%d\n",
+		writef(tw, "%d\t%s\t%d\t%v\t%.2fx\t%d\t%d\n",
 			c.ChannelPort, orDash(c.Semaphore), c.Players, c.Started, c.Multiplier, c.PostTime, c.StartTime)
 	}
 	_ = tw.Flush()
@@ -322,14 +322,14 @@ func cmdRaviStart(args []string, stdout, stderr io.Writer) int {
 	raw, err := client.request(http.MethodPut, "/v2/admin/raviente/start",
 		map[string]uint16{"channel": uint16(*channel)}, &state)
 	if err != nil {
-		fmt.Fprintf(stderr, "ravi start: %v\n", err)
+		writef(stderr, "ravi start: %v\n", err)
 		return 1
 	}
 	if g.json {
-		fmt.Fprintln(stdout, string(raw))
+		writeln(stdout, string(raw))
 		return 0
 	}
-	fmt.Fprintf(stdout, "Great Slaying started on channel %d (%d players, %.2fx).\n",
+	writef(stdout, "Great Slaying started on channel %d (%d players, %.2fx).\n",
 		state.ChannelPort, state.Players, state.Multiplier)
 	return 0
 }
@@ -348,10 +348,10 @@ func cmdRaviStop(args []string, stdout, stderr io.Writer) int {
 	_, err := client.request(http.MethodDelete, "/v2/admin/raviente/stop",
 		map[string]interface{}{"channel": uint16(*channel), "force": *force}, nil)
 	if err != nil {
-		fmt.Fprintf(stderr, "ravi stop: %v\n", err)
+		writef(stderr, "ravi stop: %v\n", err)
 		return 1
 	}
-	fmt.Fprintln(stdout, "Great Slaying state reset.")
+	writeln(stdout, "Great Slaying state reset.")
 	return 0
 }
 
@@ -399,13 +399,23 @@ func (c *apiClient) request(method, path string, body interface{}, out interface
 	return data, nil
 }
 
+// writef and writeln are best-effort output helpers: CLI writes to stdout or
+// stderr, and there is nothing useful to do if the terminal is gone.
+func writef(w io.Writer, format string, args ...interface{}) {
+	_, _ = fmt.Fprintf(w, format, args...)
+}
+
+func writeln(w io.Writer, args ...interface{}) {
+	_, _ = fmt.Fprintln(w, args...)
+}
+
 func printJSON(w io.Writer, v interface{}) {
 	data, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
-		fmt.Fprintf(w, "%v\n", v)
+		writef(w, "%v\n", v)
 		return
 	}
-	fmt.Fprintln(w, string(data))
+	writeln(w, string(data))
 }
 
 func formatPlaytime(seconds uint32) string {
