@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Operator API for live game state: `GET /v2/admin/players`, `GET /v2/admin/raviente`, `PUT|POST /v2/admin/raviente/start` and `DELETE|POST /v2/admin/raviente/stop`. A `GameControl` bridge lets the API reach the in-memory channel servers without depending on channel internals.
+
 ### Fixed
 
 - `!ravi start` reported "No one has joined the Great Slaying" even with players signed up: the Raviente semaphore lookup required the legacy `...3` suffix, but ZZ clients create `...k5`. It now matches any `hs_l0` semaphore and picks the one with the most clients; the damage multiplier no longer divides by zero and uses fractional division.
