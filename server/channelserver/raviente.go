@@ -35,19 +35,23 @@ func (s *Server) resetRaviente() {
 
 func (s *Server) GetRaviMultiplier() float64 {
 	raviSema := s.getRaviSemaphore()
-	if raviSema != nil {
-		var minPlayers int
-		if s.raviente.register[9] > 8 {
-			minPlayers = 24
-		} else {
-			minPlayers = 4
-		}
-		if len(raviSema.clients) > minPlayers {
-			return 1
-		}
-		return float64(minPlayers / len(raviSema.clients))
+	if raviSema == nil {
+		return 0
 	}
-	return 0
+	players := len(raviSema.clients)
+	if players == 0 {
+		return 0
+	}
+	var minPlayers int
+	if s.raviente.register[9] > 8 {
+		minPlayers = 24
+	} else {
+		minPlayers = 4
+	}
+	if players > minPlayers {
+		return 1
+	}
+	return float64(minPlayers) / float64(players)
 }
 
 func (s *Server) UpdateRavi(semaID uint32, index uint8, value uint32, update bool) (uint32, uint32) {
@@ -109,11 +113,19 @@ func (s *Server) BroadcastRaviente(ip uint32, port uint16, stage []byte, _type u
 	}, nil, s)
 }
 
+// getRaviSemaphore returns the Raviente semaphore with the most clients, or nil
+// if no Raviente semaphore exists. The trailing index is client-version
+// dependent and identifies the register bank (e.g. ...k3 state, ...k4 support,
+// ...k5 general), so only the "hs_l0" prefix is reliable.
 func (s *Server) getRaviSemaphore() *Semaphore {
+	var best *Semaphore
 	for _, semaphore := range s.semaphore {
-		if strings.HasPrefix(semaphore.name, "hs_l0") && strings.HasSuffix(semaphore.name, "3") {
-			return semaphore
+		if !strings.HasPrefix(semaphore.name, "hs_l0") {
+			continue
+		}
+		if best == nil || len(semaphore.clients) > len(best.clients) {
+			best = semaphore
 		}
 	}
-	return nil
+	return best
 }

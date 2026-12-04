@@ -6,8 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"golang.org/x/text/encoding/japanese"
-	"golang.org/x/text/transform"
+	"erupe-ce/common/stringsupport"
 )
 
 // Objective type constants matching questObjType in questfile.bin.hexpat.
@@ -372,7 +371,8 @@ type QuestJSON struct {
 }
 
 // toShiftJIS converts a UTF-8 string to a null-terminated Shift-JIS byte slice.
-// ASCII-only strings pass through unchanged.
+// Accented Latin characters are transliterated to ASCII, matching the chat and
+// mail paths; characters with no Shift-JIS or ASCII equivalent are dropped.
 //
 // The text is CP932, which gives Roman numerals Ⅰ–Ⅹ two codes: NEC
 // 0x8754–0x875D (what the encoder and Windows pick) and IBM 0xFA4A–0xFA53.
@@ -380,28 +380,19 @@ type QuestJSON struct {
 func toShiftJIS(s string) ([]byte, error) {
 	var out []byte
 	start := 0
-	flush := func(end int) error {
+	flush := func(end int) {
 		if end > start {
-			b, _, err := transform.Bytes(japanese.ShiftJIS.NewEncoder(), []byte(s[start:end]))
-			if err != nil {
-				return fmt.Errorf("shift-jis encode %q: %w", s, err)
-			}
-			out = append(out, b...)
+			out = append(out, stringsupport.UTF8ToSJIS(s[start:end])...)
 		}
-		return nil
 	}
 	for i, r := range s {
 		if r >= 'Ⅰ' && r <= 'Ⅹ' {
-			if err := flush(i); err != nil {
-				return nil, err
-			}
+			flush(i)
 			out = append(out, 0xFA, byte(0x4A+r-'Ⅰ'))
 			start = i + len(string(r))
 		}
 	}
-	if err := flush(len(s)); err != nil {
-		return nil, err
-	}
+	flush(len(s))
 	return append(out, 0x00), nil
 }
 
