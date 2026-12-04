@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Minimum Go version: 1.25 → 1.27 (Go 1.25 is end-of-life). The Docker builder and CI workflows use 1.27 as well.
 - `questconv export --verify` compares what the client reads from the original and recompiled quest (`ClientQuestView`, independent of section placement) and reports original data no section reads; it compares scenarios chunk by chunk after JKR decompression, so a recompressed chunk no longer counts as a mismatch, and reports recompile errors (`verify_compile_error`) apart from content mismatches. New opt-in `TestRetailRoundTrip` (`ERUPE_RETAIL_BIN=<dir>`) measures the `.bin` → JSON → `.bin` round trip on real data against a recorded baseline: 54,964 of 54,977 quests and 9,166 of 145,376 scenarios survive (#40).
 
 ## [9.6.2] - 2026-10-21

@@ -6,7 +6,7 @@ Thank you for your interest in contributing to Erupe! This guide will help you g
 
 ### Prerequisites
 
-- [Go 1.25+](https://go.dev/dl/)
+- [Go 1.27+](https://go.dev/dl/)
 - [PostgreSQL](https://www.postgresql.org/download/)
 - Git
 
