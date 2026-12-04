@@ -554,6 +554,55 @@ func TestToNGWord_UnsupportedCharacters(t *testing.T) {
 	}
 }
 
+func TestUTF8ToSJIS_LatinFold(t *testing.T) {
+	tests := []struct {
+		name     string
+		input    string
+		expected string
+	}{
+		{"french_accents", "Téléportation", "Teleportation"},
+		{"french_phrase", "Langue définie sur fr", "Langue definie sur fr"},
+		{"french_cedilla", "Ça marche", "Ca marche"},
+		{"french_oe", "Cœur", "Coeur"},
+		{"french_capital_oe", "Œuvre", "OEuvre"},
+		{"french_quotes", "« Grande Chasse »", `" Grande Chasse "`},
+		{"french_spacing", "Oui\u00a0!", "Oui !"},
+		{"spanish", "Español", "Espanol"},
+		{"german_sharp_s", "Straße", "Strasse"},
+		{"ligature_ae", "Æther", "AEther"},
+		{"diaeresis", "naïve", "naive"},
+		{"typographic_dash", "a—b", "a-b"},
+		{"encodable_ellipsis_kept", "attends…", "attends…"},
+		{"encodable_punctuation_kept", "l’arme", "l’arme"},
+		{"emoji_still_dropped", "Test🎮", "Test"},
+		{"japanese_unchanged", "テスト", "テスト"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			sjis := UTF8ToSJIS(tt.input)
+			roundTripped, err := SJISToUTF8(sjis)
+			if err != nil {
+				t.Fatalf("SJISToUTF8(%v) error: %v", sjis, err)
+			}
+			if roundTripped != tt.expected {
+				t.Errorf("UTF8ToSJIS(%q) round-tripped to %q, want %q", tt.input, roundTripped, tt.expected)
+			}
+		})
+	}
+}
+
+func TestPaddedString_LatinFold(t *testing.T) {
+	result := PaddedString("Téléportation", 32, true)
+	got, err := SJISToUTF8(bytes.TrimRight(result, "\x00"))
+	if err != nil {
+		t.Fatalf("SJISToUTF8 error: %v", err)
+	}
+	if got != "Teleportation" {
+		t.Errorf("PaddedString() = %q, want %q", got, "Teleportation")
+	}
+}
+
 func BenchmarkUTF8ToSJIS(b *testing.B) {
 	text := "Hello World テスト"
 	b.ResetTimer()

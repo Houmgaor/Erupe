@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `!ravi start` reported "No one has joined the Great Slaying" even with players signed up: the Raviente semaphore lookup required the legacy `...3` suffix, but ZZ clients create `...k5`. It now matches any `hs_l0` semaphore and picks the one with the most clients; the damage multiplier no longer divides by zero and uses fractional division.
+- Shift-JIS server text now transliterates accented Latin characters to ASCII (`é`→`e`, `œ`→`oe`, `«`→`"`) instead of dropping them, so French/Spanish/German chat, mail, quest and scenario strings stay readable. Characters with no ASCII equivalent (emoji, ...) are still dropped.
 - Release notes gave a `docker pull` command for a tag that doesn't exist (`ghcr.io/Houmgaor/Erupe:v9.6.2`); they now name the first tag the release pushed (`ghcr.io/houmgaor/erupe:9.6.2`).
 
 ## [9.6.2] - 2026-10-21

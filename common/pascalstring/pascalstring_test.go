@@ -359,6 +359,23 @@ func BenchmarkUint32_NoTransform(b *testing.B) {
 	}
 }
 
+func TestUint16_LatinFold(t *testing.T) {
+	bf := byteframe.NewByteFrame()
+	Uint16(bf, "Frénésie", true)
+
+	_, _ = bf.Seek(0, 0)
+	length := bf.ReadUint16()
+	if length == 0 {
+		t.Fatal("accented string should not be dropped")
+	}
+
+	data := bf.ReadBytes(uint(length))
+	got := string(bytes.TrimRight(data, "\x00"))
+	if got != "Frenesie" {
+		t.Errorf("Uint16() = %q, want %q", got, "Frenesie")
+	}
+}
+
 func BenchmarkUint16_Japanese(b *testing.B) {
 	testString := "テストメッセージ"
 	b.ResetTimer()

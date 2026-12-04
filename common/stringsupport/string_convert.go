@@ -12,22 +12,33 @@ import (
 	"golang.org/x/text/transform"
 )
 
-// UTF8ToSJIS encodes a UTF-8 string to Shift-JIS bytes, silently dropping any
-// runes that cannot be represented in Shift-JIS.
+// UTF8ToSJIS encodes a UTF-8 string to Shift-JIS bytes. Characters Shift-JIS
+// cannot represent are first transliterated to ASCII where possible (é→e,
+// œ→oe, «→"), and any remaining unrepresentable runes are dropped. This keeps
+// non-Japanese server text readable instead of losing accented letters.
 func UTF8ToSJIS(x string) []byte {
 	e := japanese.ShiftJIS.NewEncoder()
 	xt, _, err := transform.String(e, x)
-	if err != nil {
-		// Filter out runes that can't be encoded to Shift-JIS instead of
-		// crashing the server (see PR #116).
-		var filtered []rune
-		for _, r := range x {
-			if _, _, err := transform.String(japanese.ShiftJIS.NewEncoder(), string(r)); err == nil {
-				filtered = append(filtered, r)
-			}
-		}
-		xt, _, _ = transform.String(japanese.ShiftJIS.NewEncoder(), string(filtered))
+	if err == nil {
+		return []byte(xt)
 	}
+
+	// At least one rune is not representable in Shift-JIS. Keep the runes that
+	// are, fold the common Latin ones to ASCII, and drop the rest (see PR #116)
+	// instead of crashing the server.
+	var folded strings.Builder
+	folded.Grow(len(x))
+	for _, r := range x {
+		ch := string(r)
+		if _, _, err := transform.String(japanese.ShiftJIS.NewEncoder(), ch); err == nil {
+			folded.WriteString(ch)
+			continue
+		}
+		if replacement, ok := latinASCII[r]; ok {
+			folded.WriteString(replacement)
+		}
+	}
+	xt, _, _ = transform.String(japanese.ShiftJIS.NewEncoder(), folded.String())
 	return []byte(xt)
 }
 
@@ -75,12 +86,7 @@ func ToNGWord(x string) []uint16 {
 // size. If t is true the string is first encoded to Shift-JIS.
 func PaddedString(x string, size uint, t bool) []byte {
 	if t {
-		e := japanese.ShiftJIS.NewEncoder()
-		xt, _, err := transform.String(e, x)
-		if err != nil {
-			return make([]byte, size)
-		}
-		x = xt
+		x = string(UTF8ToSJIS(x))
 	}
 	out := make([]byte, size)
 	copy(out, x)
