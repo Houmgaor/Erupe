@@ -594,16 +594,16 @@ func TestDistributionStruct(t *testing.T) {
 		MaxGR:           999,
 		TimesAcceptable: 1,
 		TimesAccepted:   0,
-		EventName:       "Test Event",
-		Description:     "Test Description",
+		EventName:       NewLocalizedPlain("Test Event"),
+		Description:     NewLocalizedPlain("Test Description"),
 		Selection:       false,
 	}
 
 	if dist.ID != 1 {
 		t.Errorf("ID = %d, want 1", dist.ID)
 	}
-	if dist.EventName != "Test Event" {
-		t.Errorf("EventName = %s, want Test Event", dist.EventName)
+	if got := dist.EventName.Resolve(""); got != "Test Event" {
+		t.Errorf("EventName = %s, want Test Event", got)
 	}
 }
 

@@ -12,20 +12,20 @@ import (
 
 // Distribution represents an item distribution event.
 type Distribution struct {
-	ID              uint32    `db:"id"`
-	Deadline        time.Time `db:"deadline"`
-	Rights          uint32    `db:"rights"`
-	TimesAcceptable uint16    `db:"times_acceptable"`
-	TimesAccepted   uint16    `db:"times_accepted"`
-	MinHR           int16     `db:"min_hr"`
-	MaxHR           int16     `db:"max_hr"`
-	MinSR           int16     `db:"min_sr"`
-	MaxSR           int16     `db:"max_sr"`
-	MinGR           int16     `db:"min_gr"`
-	MaxGR           int16     `db:"max_gr"`
-	EventName       string    `db:"event_name"`
-	Description     string    `db:"description"`
-	Selection       bool      `db:"selection"`
+	ID              uint32          `db:"id"`
+	Deadline        time.Time       `db:"deadline"`
+	Rights          uint32          `db:"rights"`
+	TimesAcceptable uint16          `db:"times_acceptable"`
+	TimesAccepted   uint16          `db:"times_accepted"`
+	MinHR           int16           `db:"min_hr"`
+	MaxHR           int16           `db:"max_hr"`
+	MinSR           int16           `db:"min_sr"`
+	MaxSR           int16           `db:"max_sr"`
+	MinGR           int16           `db:"min_gr"`
+	MaxGR           int16           `db:"max_gr"`
+	EventName       LocalizedString `db:"event_name"`
+	Description     LocalizedString `db:"description"`
+	Selection       bool            `db:"selection"`
 }
 
 func handleMsgMhfEnumerateDistItem(s *Session, p mhfpacket.MHFPacket) {
@@ -73,7 +73,7 @@ func handleMsgMhfEnumerateDistItem(s *Session, p mhfpacket.MHFPacket) {
 		if s.server.erupeConfig.RealClientMode >= cfg.G10 {
 			bf.WriteUint8(0) // Unk
 		}
-		ps.Uint8(bf, dist.EventName, true)
+		ps.Uint8(bf, dist.EventName.Resolve(s.Lang()), true)
 		k := 6
 		if s.server.erupeConfig.RealClientMode >= cfg.G8 {
 			k = 13
@@ -178,7 +178,7 @@ func handleMsgMhfGetDistDescription(s *Session, p mhfpacket.MHFPacket) {
 		return
 	}
 	bf := byteframe.NewByteFrame()
-	ps.Uint16(bf, desc, true)
+	ps.Uint16(bf, desc.Resolve(s.Lang()), true)
 	ps.Uint16(bf, "", false)
 	doAckBufSucceed(s, pkt.AckHandle, bf.Data())
 }
