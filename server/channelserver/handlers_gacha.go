@@ -9,17 +9,17 @@ import (
 
 // Gacha represents a gacha lottery definition.
 type Gacha struct {
-	ID           uint32 `db:"id"`
-	MinGR        uint32 `db:"min_gr"`
-	MinHR        uint32 `db:"min_hr"`
-	Name         string `db:"name"`
-	URLBanner    string `db:"url_banner"`
-	URLFeature   string `db:"url_feature"`
-	URLThumbnail string `db:"url_thumbnail"`
-	Wide         bool   `db:"wide"`
-	Recommended  bool   `db:"recommended"`
-	GachaType    uint8  `db:"gacha_type"`
-	Hidden       bool   `db:"hidden"`
+	ID           uint32          `db:"id"`
+	MinGR        uint32          `db:"min_gr"`
+	MinHR        uint32          `db:"min_hr"`
+	Name         LocalizedString `db:"name"`
+	URLBanner    string          `db:"url_banner"`
+	URLFeature   string          `db:"url_feature"`
+	URLThumbnail string          `db:"url_thumbnail"`
+	Wide         bool            `db:"wide"`
+	Recommended  bool            `db:"recommended"`
+	GachaType    uint8           `db:"gacha_type"`
+	Hidden       bool            `db:"hidden"`
 }
 
 // GachaEntry represents a gacha entry (step/box).

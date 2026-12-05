@@ -34,6 +34,10 @@ type seedJSONBlock struct {
 	// Rows is one object per row, column name -> value, so every value is
 	// self-documented instead of relying on position against a separate
 	// column list. Every row in a block must have the same set of keys.
+	// Object values are JSON text: {"raw": "<sql>"} is inlined as a SQL
+	// expression; any other object (e.g. {"jp": "...", "fr": "..."}) is
+	// marshalled and bound as a text value, which is how localized columns
+	// are stored.
 	Rows []map[string]interface{} `json:"rows"`
 	// Key names the columns that identify a row across reloads (a natural
 	// key such as shop_type+shop_id+item_id, never the serial id, which the
@@ -147,6 +151,17 @@ func buildSeedInsert(block seedJSONBlock) (string, []interface{}, error) {
 				sb.WriteString(raw)
 				continue
 			}
+			if _, isObject := val.(map[string]interface{}); isObject {
+				// Any other object is a JSON text value: localized text such
+				// as {"jp": "...", "fr": "..."} stored in a text column.
+				b, err := json.Marshal(val)
+				if err != nil {
+					return "", nil, fmt.Errorf("row %d column %s: %w", r, col, err)
+				}
+				args = append(args, string(b))
+				fmt.Fprintf(&sb, "$%d", len(args))
+				continue
+			}
 			args = append(args, normalizeSeedValue(val))
 			fmt.Fprintf(&sb, "$%d", len(args))
 		}
@@ -194,7 +209,11 @@ func rawSQLValue(val interface{}) (string, bool, error) {
 		return "", false, nil
 	}
 	rawVal, ok := m["raw"]
-	if !ok || len(m) != 1 {
+	if !ok {
+		// Not a SQL expression: a JSON text value (localized text, ...).
+		return "", false, nil
+	}
+	if len(m) != 1 {
 		return "", false, fmt.Errorf(`object value must be {"raw": "<sql>"}, got %v`, m)
 	}
 	s, ok := rawVal.(string)

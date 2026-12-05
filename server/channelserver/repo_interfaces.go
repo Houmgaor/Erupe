@@ -290,7 +290,7 @@ type DistributionRepo interface {
 	List(charID uint32, distType uint8) ([]Distribution, error)
 	GetItems(distributionID uint32) ([]DistributionItem, error)
 	RecordAccepted(distributionID, charID uint32) error
-	GetDescription(distributionID uint32) (string, error)
+	GetDescription(distributionID uint32) (LocalizedString, error)
 }
 
 // SessionRepo defines the contract for session/login token data access.

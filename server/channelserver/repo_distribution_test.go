@@ -54,8 +54,8 @@ func TestRepoDistributionListCharacterSpecific(t *testing.T) {
 	if len(dists) != 1 {
 		t.Fatalf("Expected 1 distribution, got: %d", len(dists))
 	}
-	if dists[0].EventName != "Personal Gift" {
-		t.Errorf("Expected event_name='Personal Gift', got: %q", dists[0].EventName)
+	if got := dists[0].EventName.Resolve(""); got != "Personal Gift" {
+		t.Errorf("Expected event_name='Personal Gift', got: %q", got)
 	}
 }
 
@@ -125,8 +125,8 @@ func TestRepoDistributionGetDescription(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetDescription failed: %v", err)
 	}
-	if desc != "~C05Special reward!" {
-		t.Errorf("Expected description='~C05Special reward!', got: %q", desc)
+	if got := desc.Resolve(""); got != "~C05Special reward!" {
+		t.Errorf("Expected description='~C05Special reward!', got: %q", got)
 	}
 }
 

@@ -103,7 +103,7 @@ func handleMsgMhfEnumerateShop(s *Session, p mhfpacket.MHFPacket) {
 				bf.WriteUint32(g.MinHR)
 				bf.WriteUint32(0) // only 0 in known packet
 			}
-			ps.Uint8(bf, g.Name, true)
+			ps.Uint8(bf, g.Name.Resolve(s.Lang()), true)
 			if s.server.erupeConfig.RealClientMode <= cfg.GG { //For versions less than or equal to GG, each message sent to the name ends
 				continue
 			}

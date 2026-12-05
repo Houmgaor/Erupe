@@ -10,30 +10,30 @@ import (
 )
 
 type CampaignEvent struct {
-	ID           uint32    `db:"id"`
-	MinHR        int16     `db:"min_hr"`
-	MaxHR        int16     `db:"max_hr"`
-	MinSR        int16     `db:"min_sr"`
-	MaxSR        int16     `db:"max_sr"`
-	MinGR        int16     `db:"min_gr"`
-	MaxGR        int16     `db:"max_gr"`
-	RewardType   uint16    `db:"reward_type"`
-	Stamps       uint8     `db:"stamps"`
-	ReceiveType  uint8     `db:"receive_type"`
-	BackgroundID uint16    `db:"background_id"`
-	Start        time.Time `db:"start_time"`
-	End          time.Time `db:"end_time"`
-	Title        string    `db:"title"`
-	Reward       string    `db:"reward"`
-	Link         string    `db:"link"`
-	Prefix       string    `db:"code_prefix"`
+	ID           uint32          `db:"id"`
+	MinHR        int16           `db:"min_hr"`
+	MaxHR        int16           `db:"max_hr"`
+	MinSR        int16           `db:"min_sr"`
+	MaxSR        int16           `db:"max_sr"`
+	MinGR        int16           `db:"min_gr"`
+	MaxGR        int16           `db:"max_gr"`
+	RewardType   uint16          `db:"reward_type"`
+	Stamps       uint8           `db:"stamps"`
+	ReceiveType  uint8           `db:"receive_type"`
+	BackgroundID uint16          `db:"background_id"`
+	Start        time.Time       `db:"start_time"`
+	End          time.Time       `db:"end_time"`
+	Title        LocalizedString `db:"title"`
+	Reward       LocalizedString `db:"reward"`
+	Link         string          `db:"link"`
+	Prefix       string          `db:"code_prefix"`
 }
 
 type CampaignCategory struct {
-	ID          uint16 `db:"id"`
-	Type        uint8  `db:"type"`
-	Title       string `db:"title"`
-	Description string `db:"description"`
+	ID          uint16          `db:"id"`
+	Type        uint8           `db:"type"`
+	Title       LocalizedString `db:"title"`
+	Description LocalizedString `db:"description"`
 }
 
 type CampaignLink struct {
@@ -111,8 +111,8 @@ func handleMsgMhfEnumerateCampaign(s *Session, p mhfpacket.MHFPacket) {
 		bf.WriteUint32(uint32(event.Start.Unix()))
 		bf.WriteUint32(uint32(event.End.Unix()))
 		bf.WriteBool(event.End.Before(time.Now()))
-		ps.Uint8(bf, event.Title, true)
-		ps.Uint8(bf, event.Reward, true)
+		ps.Uint8(bf, event.Title.Resolve(s.Lang()), true)
+		ps.Uint8(bf, event.Reward.Resolve(s.Lang()), true)
 		ps.Uint8(bf, event.Prefix, true)
 		ps.Uint8(bf, "", false)
 		ps.Uint8(bf, event.Link, true)
@@ -127,8 +127,8 @@ func handleMsgMhfEnumerateCampaign(s *Session, p mhfpacket.MHFPacket) {
 	for _, category := range categories {
 		bf.WriteUint16(category.ID)
 		bf.WriteUint8(category.Type)
-		xTitle := stringsupport.UTF8ToSJIS(category.Title)
-		xDescription := stringsupport.UTF8ToSJIS(category.Description)
+		xTitle := stringsupport.UTF8ToSJIS(category.Title.Resolve(s.Lang()))
+		xDescription := stringsupport.UTF8ToSJIS(category.Description.Resolve(s.Lang()))
 		bf.WriteUint8(uint8(len(xTitle)))
 		bf.WriteUint8(uint8(len(xDescription)))
 		bf.WriteBytes(xTitle)

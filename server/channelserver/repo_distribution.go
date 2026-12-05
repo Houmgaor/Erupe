@@ -72,8 +72,8 @@ func (r *DistributionRepository) RecordAccepted(distributionID, charID uint32) e
 }
 
 // GetDescription returns the description text for a distribution.
-func (r *DistributionRepository) GetDescription(distributionID uint32) (string, error) {
-	var desc string
+func (r *DistributionRepository) GetDescription(distributionID uint32) (LocalizedString, error) {
+	var desc LocalizedString
 	err := r.db.QueryRow("SELECT description FROM distribution WHERE id = $1", distributionID).Scan(&desc)
 	return desc, err
 }

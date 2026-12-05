@@ -38,7 +38,7 @@ func TestHandleMsgMhfEnumerateShop_Case1_GachaList(t *testing.T) {
 
 	gachaRepo := &mockGachaRepo{
 		gachas: []Gacha{
-			{ID: 1, Name: "TestGacha", MinGR: 0, MinHR: 0, GachaType: 1},
+			{ID: 1, Name: NewLocalizedPlain("TestGacha"), MinGR: 0, MinHR: 0, GachaType: 1},
 		},
 	}
 	server.gachaRepo = gachaRepo

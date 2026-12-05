@@ -44,8 +44,8 @@ func (m *mockDistRepo) RecordAccepted(distID, charID uint32) error {
 	return m.recordErr
 }
 
-func (m *mockDistRepo) GetDescription(_ uint32) (string, error) {
-	return m.description, m.descErr
+func (m *mockDistRepo) GetDescription(_ uint32) (LocalizedString, error) {
+	return NewLocalizedPlain(m.description), m.descErr
 }
 
 func TestHandleMsgMhfEnumerateDistItem_Empty(t *testing.T) {
@@ -85,7 +85,7 @@ func TestHandleMsgMhfEnumerateDistItem_WithDistributions(t *testing.T) {
 				TimesAccepted:   0,
 				MinHR:           1,
 				MaxHR:           999,
-				EventName:       "Test",
+				EventName:       NewLocalizedPlain("Test"),
 			},
 		},
 	}
