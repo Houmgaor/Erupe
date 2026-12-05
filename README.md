@@ -293,6 +293,23 @@ go build -o questconv ./cmd/questconv/
 
 `--verify` recompiles each exported file and diffs it against the parsed original, flagging mismatches — see [`docs/binsync-format.md`](docs/binsync-format.md#what-this-does-not-solve) for what a large mismatch count means before trusting a data set enough to publish it.
 
+## Operator Tools
+
+`erupe-cli` is a thin client for the operator API, shipped in the release archives next to the server binary and `binsync`.
+
+```bash
+ERUPE_PASSWORD=<password> ./erupe-cli login --username <operator>   # stores the token
+./erupe-cli status                          # API health and server version
+./erupe-cli players                         # who is connected, on which channel
+./erupe-cli ravi status                     # Great Slaying state per channel
+./erupe-cli ravi start                      # start it without a player in game
+./erupe-cli ravi stop [--force]
+```
+
+The token comes from `--token`, `ERUPE_API_TOKEN` or `$XDG_CONFIG_HOME/erupe/cli.json`; the server from `--server` or `ERUPE_SERVER` (default `http://localhost:8080`). It belongs to an account with `users.op`, the same one the [operator REST API](docs/openapi.yaml) uses.
+
+The config editor lives at `/admin` on the API port: sign in with an operator account and edit `config.json` from the browser. Every option is described and validated, the previous file is kept as `config.json.bak`, and saved changes apply at the next restart.
+
 ## Features
 
 - **Multi-version Support**: Compatible with all Monster Hunter Frontier versions from Season 6.0 to ZZ
