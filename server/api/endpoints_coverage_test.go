@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"erupe-ce/common/buildinfo"
 	cfg "erupe-ce/config"
 
 	"golang.org/x/crypto/bcrypt"
@@ -41,6 +42,12 @@ func TestVersionEndpoint(t *testing.T) {
 	}
 	if resp.Name != "Erupe-CE" {
 		t.Errorf("Name = %q, want Erupe-CE", resp.Name)
+	}
+	if resp.Version != buildinfo.Version {
+		t.Errorf("Version = %q, want %q", resp.Version, buildinfo.Version)
+	}
+	if resp.Commit != buildinfo.Commit() {
+		t.Errorf("Commit = %q, want %q", resp.Commit, buildinfo.Commit())
 	}
 }
 
@@ -89,6 +96,9 @@ func TestServerInfoEndpoint(t *testing.T) {
 			}
 			if resp.Name != "Erupe-CE" {
 				t.Errorf("Name = %q, want Erupe-CE", resp.Name)
+			}
+			if resp.Version != buildinfo.Version {
+				t.Errorf("Version = %q, want %q", resp.Version, buildinfo.Version)
 			}
 		})
 	}

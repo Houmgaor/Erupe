@@ -68,7 +68,7 @@ Pick one of two installation methods, then continue to [Quest & Scenario Files](
 
 ### Option B: From Source
 
-Requires [Go 1.25+](https://go.dev/dl/) and [PostgreSQL](https://www.postgresql.org/download/).
+Requires [Go 1.27+](https://go.dev/dl/) and [PostgreSQL](https://www.postgresql.org/download/).
 
 1. Clone and build:
 

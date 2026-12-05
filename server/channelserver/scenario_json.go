@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"erupe-ce/common/stringsupport"
+
 	"golang.org/x/text/encoding/japanese"
 	"golang.org/x/text/transform"
 )
@@ -475,12 +477,8 @@ func scenarioDecodeShiftJIS(b []byte) (string, error) {
 	return string(out), nil
 }
 
-// scenarioEncodeShiftJIS converts a UTF-8 string to a null-terminated Shift-JIS byte slice.
+// scenarioEncodeShiftJIS converts a UTF-8 string to a null-terminated Shift-JIS
+// byte slice. Accented Latin characters are transliterated to ASCII.
 func scenarioEncodeShiftJIS(s string) ([]byte, error) {
-	enc := japanese.ShiftJIS.NewEncoder()
-	out, _, err := transform.Bytes(enc, []byte(s))
-	if err != nil {
-		return nil, fmt.Errorf("shift-jis encode %q: %w", s, err)
-	}
-	return append(out, 0x00), nil
+	return append(stringsupport.UTF8ToSJIS(s), 0x00), nil
 }

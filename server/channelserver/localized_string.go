@@ -17,12 +17,12 @@ import (
 // without breaking any existing single-language JSON file.
 //
 // Encoding note: strings that end up on the wire as Shift-JIS (quest text,
-// scenario strings) must only use characters representable in Shift-JIS —
-// ASCII, kana, and CJK. Latin-extended characters commonly used in European
-// languages (ê, ñ, ß, ...) will be rejected by the encoder at compile time.
-// For those languages prefer ASCII-only romanizations ("Quete de test",
-// "Espana") until the Frontier binary protocol is extended to a wider
-// encoding.
+// scenario strings) are encoded through stringsupport.UTF8ToSJIS, which
+// transliterates Latin-extended characters commonly used in European languages
+// (é→e, ñ→n, ß→ss, œ→oe, ...) to ASCII. Characters with neither a Shift-JIS nor
+// an ASCII equivalent are dropped. Authors can therefore write French/Spanish/
+// German text naturally, but accents will not be visible in-game because the
+// Frontier client font has no accented Latin glyphs.
 type LocalizedString struct {
 	// plain is set when the source was a bare JSON string. Treated as the
 	// fallback for every language so legacy single-language files keep

@@ -210,6 +210,14 @@ func NewServer(config *Config) *Server {
 }
 
 // Start starts the server in a new goroutine.
+// sessionCount returns the number of connected sessions, under the sessions
+// lock. Callers must not already hold Server.Mutex.
+func (s *Server) sessionCount() int {
+	s.Lock()
+	defer s.Unlock()
+	return len(s.sessions)
+}
+
 func (s *Server) Start() error {
 	l, err := net.Listen("tcp", fmt.Sprintf(":%d", s.Port))
 	if err != nil {
@@ -368,9 +376,11 @@ func (s *Server) manageSessions() {
 
 func (s *Server) getObjectId() uint16 {
 	ids := make(map[uint16]struct{})
+	s.Lock()
 	for _, sess := range s.sessions {
 		ids[sess.objectID] = struct{}{}
 	}
+	s.Unlock()
 	for i := uint16(1); i < 100; i++ {
 		if _, ok := ids[i]; !ok {
 			return i

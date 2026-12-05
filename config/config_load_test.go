@@ -758,3 +758,53 @@ func TestPatchTreeConfig(t *testing.T) {
 		})
 	}
 }
+
+// TestUnknownDisableSoftCrash: the retired key sets nothing and is reported
+// as an ignored key, whatever its case in the file.
+func TestUnknownDisableSoftCrash(t *testing.T) {
+	for _, key := range []string{"DisableSoftCrash", "disablesoftcrash"} {
+		t.Run(key, func(t *testing.T) {
+			viper.Reset()
+			dir := t.TempDir()
+			origDir, _ := os.Getwd()
+			defer func() { _ = os.Chdir(origDir) }()
+			if err := os.Chdir(dir); err != nil {
+				t.Fatal(err)
+			}
+			writeMinimalConfig(t, dir, `{"Host": "127.0.0.1", "`+key+`": true}`)
+			c, err := LoadConfig()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.DisableShutdownCountdown {
+				t.Error("DisableSoftCrash must not set DisableShutdownCountdown")
+			}
+			unknown, err := UnknownKeys(c.FileData)
+			if err != nil {
+				t.Fatalf("UnknownKeys: %v", err)
+			}
+			if len(unknown) != 1 || !strings.EqualFold(unknown[0], key) {
+				t.Errorf("UnknownKeys() = %v, want %q", unknown, key)
+			}
+		})
+	}
+	viper.Reset()
+	dir := t.TempDir()
+	origDir, _ := os.Getwd()
+	defer func() { _ = os.Chdir(origDir) }()
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	writeMinimalConfig(t, dir, `{"Host": "127.0.0.1", "DisableShutdownCountdown": true}`)
+	c, err := LoadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	unknown, err := UnknownKeys(c.FileData)
+	if err != nil {
+		t.Fatalf("UnknownKeys: %v", err)
+	}
+	if !c.DisableShutdownCountdown || len(unknown) != 0 {
+		t.Errorf("DisableShutdownCountdown %v, unknown %v", c.DisableShutdownCountdown, unknown)
+	}
+}

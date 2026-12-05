@@ -20,6 +20,9 @@ type Raviente struct {
 	support  []uint32
 }
 
+// resetRaviente resets the siege state once every Raviente semaphore is gone.
+// Callers must hold s.semaphoreLock (it is called from the semaphore
+// destructors); use resetRavienteForced for an operator-initiated reset.
 func (s *Server) resetRaviente() {
 	for _, semaphore := range s.semaphore {
 		if strings.HasPrefix(semaphore.name, "hs_l0") {
@@ -27,27 +30,47 @@ func (s *Server) resetRaviente() {
 		}
 	}
 	s.logger.Debug("All Raviente Semaphores empty, resetting")
+	s.resetRavienteForced()
+}
+
+// resetRavienteForced clears the siege state regardless of semaphores.
+func (s *Server) resetRavienteForced() {
+	s.raviente.Lock()
+	defer s.raviente.Unlock()
 	s.raviente.id = s.raviente.id + 1
 	s.raviente.register = make([]uint32, 30)
 	s.raviente.state = make([]uint32, 30)
 	s.raviente.support = make([]uint32, 30)
 }
 
+// raviMultiplierFor returns the damage multiplier for the given number of
+// signed-up players. Small raids expect 4 players, large ones 24.
+func raviMultiplierFor(players int, largeRaid bool) float64 {
+	if players <= 0 {
+		return 0
+	}
+	minPlayers := 4
+	if largeRaid {
+		minPlayers = 24
+	}
+	if players > minPlayers {
+		return 1
+	}
+	return float64(minPlayers) / float64(players)
+}
+
 func (s *Server) GetRaviMultiplier() float64 {
 	raviSema := s.getRaviSemaphore()
-	if raviSema != nil {
-		var minPlayers int
-		if s.raviente.register[9] > 8 {
-			minPlayers = 24
-		} else {
-			minPlayers = 4
-		}
-		if len(raviSema.clients) > minPlayers {
-			return 1
-		}
-		return float64(minPlayers / len(raviSema.clients))
+	if raviSema == nil {
+		return 0
 	}
-	return 0
+	raviSema.RLock()
+	players := len(raviSema.clients)
+	raviSema.RUnlock()
+	s.raviente.Lock()
+	largeRaid := s.raviente.register[9] > 8
+	s.raviente.Unlock()
+	return raviMultiplierFor(players, largeRaid)
 }
 
 func (s *Server) UpdateRavi(semaID uint32, index uint8, value uint32, update bool) (uint32, uint32) {
@@ -109,11 +132,27 @@ func (s *Server) BroadcastRaviente(ip uint32, port uint16, stage []byte, _type u
 	}, nil, s)
 }
 
+// getRaviSemaphore returns the Raviente semaphore with the most clients, or nil
+// if no Raviente semaphore exists. The trailing index is client-version
+// dependent and identifies the register bank (e.g. ...k3 state, ...k4 support,
+// ...k5 general), so only the "hs_l0" prefix is reliable.
 func (s *Server) getRaviSemaphore() *Semaphore {
+	s.semaphoreLock.RLock()
+	defer s.semaphoreLock.RUnlock()
+
+	var best *Semaphore
+	bestPlayers := -1
 	for _, semaphore := range s.semaphore {
-		if strings.HasPrefix(semaphore.name, "hs_l0") && strings.HasSuffix(semaphore.name, "3") {
-			return semaphore
+		if !strings.HasPrefix(semaphore.name, "hs_l0") {
+			continue
+		}
+		semaphore.RLock()
+		players := len(semaphore.clients)
+		semaphore.RUnlock()
+		if players > bestPlayers {
+			best = semaphore
+			bestPlayers = players
 		}
 	}
-	return nil
+	return best
 }

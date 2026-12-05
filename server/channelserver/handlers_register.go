@@ -2,6 +2,7 @@ package channelserver
 
 import (
 	"erupe-ce/common/byteframe"
+	"erupe-ce/network/clientctx"
 	"erupe-ce/network/mhfpacket"
 )
 
@@ -119,7 +120,13 @@ func handleMsgSysLoadRegister(s *Session, p mhfpacket.MHFPacket) {
 }
 
 func (s *Session) notifyRavi() {
-	sema := s.server.getRaviSemaphore()
+	s.server.notifyRaviente(s)
+}
+
+// notifyRaviente asks the clients of the Raviente semaphore to reload their
+// register banks. A nil target (operator-initiated start) refreshes everyone.
+func (s *Server) notifyRaviente(target *Session) {
+	sema := s.getRaviSemaphore()
 	if sema == nil {
 		return
 	}
@@ -127,25 +134,34 @@ func (s *Session) notifyRavi() {
 	raviNotif := byteframe.NewByteFrame()
 	temp = &mhfpacket.MsgSysNotifyRegister{RegisterID: raviRegisterState}
 	raviNotif.WriteUint16(uint16(temp.Opcode()))
-	_ = temp.Build(raviNotif, s.clientContext)
+	_ = temp.Build(raviNotif, targetClientContext(target))
 	temp = &mhfpacket.MsgSysNotifyRegister{RegisterID: raviRegisterSupport}
 	raviNotif.WriteUint16(uint16(temp.Opcode()))
-	_ = temp.Build(raviNotif, s.clientContext)
+	_ = temp.Build(raviNotif, targetClientContext(target))
 	temp = &mhfpacket.MsgSysNotifyRegister{RegisterID: raviRegisterGeneral}
 	raviNotif.WriteUint16(uint16(temp.Opcode()))
-	_ = temp.Build(raviNotif, s.clientContext)
+	_ = temp.Build(raviNotif, targetClientContext(target))
 	raviNotif.WriteUint16(0x0010) // End it.
-	if s.server.erupeConfig.GameplayOptions.LowLatencyRaviente {
-		for session := range sema.clients {
+
+	sema.RLock()
+	sessions := make([]*Session, 0, len(sema.clients))
+	for session := range sema.clients {
+		sessions = append(sessions, session)
+	}
+	sema.RUnlock()
+
+	for _, session := range sessions {
+		if s.erupeConfig.GameplayOptions.LowLatencyRaviente || target == nil || session.charID == target.charID {
 			session.QueueSendNonBlocking(raviNotif.Data())
 		}
-	} else {
-		for session := range sema.clients {
-			if session.charID == s.charID {
-				session.QueueSendNonBlocking(raviNotif.Data())
-			}
-		}
 	}
+}
+
+func targetClientContext(target *Session) *clientctx.ClientContext {
+	if target == nil {
+		return &clientctx.ClientContext{}
+	}
+	return target.clientContext
 }
 
 func handleMsgSysNotifyRegister(s *Session, p mhfpacket.MHFPacket) {} // stub: unimplemented
