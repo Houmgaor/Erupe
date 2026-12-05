@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Scenario JSON now round-trips losslessly (#40): 145,376 of 145,376 retail scenarios survive `.bin` → JSON → `.bin` (was 9,166). The parser keeps empty entries and the declared header count, preserves the chunk1 NPC dialog script after the `0xFF` sentinel, stores strings that are not valid CP932 as `raw_strings` instead of dropping them, recognises JKR-compressed chunk0 files (previously misread as inline), and preserves the size field, a trailing zero chunk2 size, and the rare missing sentinel. The new optional JSON fields (`tail`, `raw_strings`, `count`, `size`, `no_sentinel`, `chunk0.jkr`) only appear when a file needs them. `retailBaseline` for scenarios is raised to 145,376.
+
 ## [9.7.0] - 2026-12-05
 
 ### Added

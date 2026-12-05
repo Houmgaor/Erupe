@@ -12,7 +12,7 @@ import (
 // formats become lossless; the goal is ok == files.
 var retailBaseline = map[string]struct{ files, ok int }{
 	"quests":    {54977, 54964},
-	"scenarios": {145376, 9166},
+	"scenarios": {145376, 145376},
 }
 
 // TestRetailRoundTrip runs the --verify round trip over real game data and
