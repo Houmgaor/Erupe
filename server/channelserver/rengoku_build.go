@@ -51,6 +51,25 @@ type RengokuConfig struct {
 type RoadConfig struct {
 	Floors     []FloorConfig        `json:"floors"`
 	SpawnPools [][]SpawnTableConfig `json:"spawn_pools"`
+
+	// SpawnTables is the legacy flat schema from before #206: one table per
+	// slot. It is still accepted so existing rengoku_data.json files keep
+	// working; each entry becomes a one-candidate pool. New files should use
+	// SpawnPools.
+	SpawnTables []SpawnTableConfig `json:"spawn_tables,omitempty"`
+}
+
+// normalizeSpawnPools converts the legacy flat SpawnTables schema into
+// one-candidate SpawnPools. When SpawnPools is already set it wins, so a file
+// that carries both is read as the new schema.
+func (r *RoadConfig) normalizeSpawnPools() {
+	if len(r.SpawnPools) > 0 || len(r.SpawnTables) == 0 {
+		return
+	}
+	r.SpawnPools = make([][]SpawnTableConfig, len(r.SpawnTables))
+	for i, t := range r.SpawnTables {
+		r.SpawnPools[i] = []SpawnTableConfig{t}
+	}
 }
 
 // FloorConfig describes one floor within a road mode.
@@ -88,6 +107,10 @@ type SpawnTableConfig struct {
 // binary from a RengokuConfig. The result can be passed to EncodeECD and
 // served directly to clients.
 func BuildRengokuBinary(cfg RengokuConfig) ([]byte, error) {
+	// Accept the pre-#206 flat schema as well as spawn_pools.
+	cfg.MultiRoad.normalizeSpawnPools()
+	cfg.SoloRoad.normalizeSpawnPools()
+
 	if err := validateRengokuConfig(cfg); err != nil {
 		return nil, err
 	}
@@ -292,6 +315,11 @@ func loadRengokuFromJSON(binPath string, logger *zap.Logger) []byte {
 			zap.String("path", path), zap.Error(parseErr))
 		return nil
 	}
+
+	// Retail serves ECD(JKR3(raw)) and the client always decompresses. The
+	// .bin path is already compressed; compress here too, or the client reads
+	// the raw bytes as a JKR stream and the Hunting Road is unusable (#30).
+	bin = decryption.PackSimple(bin)
 
 	enc, err := encodeRengokuECD(bin, logger)
 	if err != nil {
