@@ -685,6 +685,8 @@ func LoadConfig() (*Config, error) {
 
 	c.resolvedBinPath = ResolveBinPath(c.BinPath)
 
+	c.resolvedBinPath = ResolveBinPath(c.BinPath)
+
 	if c.Host == "" {
 		ip, err := getOutboundIP4()
 		if err != nil {
