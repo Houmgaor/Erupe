@@ -7,12 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [9.7.0] - 2026-12-05
+
+### Added
+
+- Config editor at `/admin`: operators edit `config.json` from the browser, every option described and validated, the previous file kept as `.bak`; `GET`/`PATCH /v2/admin/config`. Closes #10.
+- Startup warning for `config.json` keys Erupe ignores (misspelt options, or in the wrong section).
+- Quest JSON carries every section the client reads (#40), recovered from the Wii U client's quest loader: the quest flow script, flow messages, monster respawn points, fishing spots and fish catch tables, player start positions, the full quest area (3 groups of map sections), and the header and main-property fields that were dropped (`header_ext`, `main_ext`, and the `unk_*` fields of spawns, stages, rewards, area mappings, gathering points and facilities). On the full retail set, 54,964 of 54,977 quests now round-trip `.bin` → JSON → `.bin` with the same data for the client; the rest hold unreachable leftovers. Layout in `docs/quest-file-format.md`.
+- Operator API for live game state: `GET /v2/admin/players`, `GET /v2/admin/raviente`, `PUT|POST /v2/admin/raviente/start` and `DELETE|POST /v2/admin/raviente/stop`. A `GameControl` bridge lets the API reach the in-memory channel servers without depending on channel internals.
+- New `erupe-cli` operator client: `login`, `status`, `players`, and `ravi status|start|stop`, talking to the HTTP API only. It is included in the Linux and Windows release archives next to `erupe-ce` and `binsync`.
+
 ### Fixed
 
+- Channel sessions no longer outlive their connection: a client that disconnected without logging out (closing the game, a network drop) left its send loop polling every `LoopDelay` ms forever, keeping the session in memory. The send loop now waits for packets instead of polling and stops when the session ends. With `LoopDelay` 0, as in the tests, those loops spun at full speed, which made the `channelserver` tests take over two minutes on CI's 4 cores (now about 20 s). Also fixes a data race between assigning a new session's object ID and a logout removing another session.
 - Quest loading slow since 9.5.0 on installs that keep their data in `bin/` (#38): the data directory was re-resolved on every quest, scenario and save load, each time reading the whole `bin/quests` listing (about 55,000 files, ~15 ms per call), so a quest board page after a restart could time out. The directory is now resolved once at config load, and the check stops at the first file. Workaround on older versions: set `"BinPath": "./bin"`.
+- Quests compiled from JSON now have the structure the client expects: a 0xC0-byte header (the main quest properties overlapped header fields 0x86–0xBF), separate counts for area mappings, facilities, gathering points and transitions (0x7D–0x7F were written as 0), terminated large monster and map section lists, and valid pointers for the quest area, messages, respawn points and fishing spots (null, or pointing into the supply box, before). Roman numerals Ⅰ–Ⅹ are written with the CP932 codes retail text uses.
 - `!ravi start` reported "No one has joined the Great Slaying" even with players signed up: the Raviente semaphore lookup required the legacy `...3` suffix, but ZZ clients create `...k5`. It now matches any `hs_l0` semaphore and picks the one with the most clients; the damage multiplier no longer divides by zero and uses fractional division.
 - Shift-JIS server text now transliterates accented Latin characters to ASCII (`é`→`e`, `œ`→`oe`, `«`→`"`) instead of dropping them, so French/Spanish/German chat, mail, quest and scenario strings stay readable. Characters with no ASCII equivalent (emoji, ...) are still dropped.
 - Release notes gave a `docker pull` command for a tag that doesn't exist (`ghcr.io/Houmgaor/Erupe:v9.6.2`); they now name the first tag the release pushed (`ghcr.io/houmgaor/erupe:9.6.2`).
+
+### Changed
+
+- Minimum Go version: 1.25 → 1.27 (Go 1.25 is end-of-life). The Docker builder and CI workflows use 1.27 as well.
+- `questconv export --verify` compares what the client reads from the original and recompiled quest (`ClientQuestView`, independent of section placement) and reports original data no section reads; it compares scenarios chunk by chunk after JKR decompression, so a recompressed chunk no longer counts as a mismatch, and reports recompile errors (`verify_compile_error`) apart from content mismatches. New opt-in `TestRetailRoundTrip` (`ERUPE_RETAIL_BIN=<dir>`) measures the `.bin` → JSON → `.bin` round trip on real data against a recorded baseline: 54,964 of 54,977 quests and 9,166 of 145,376 scenarios survive (#40).
 
 ## [9.6.2] - 2026-10-21
 

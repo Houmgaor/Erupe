@@ -759,9 +759,9 @@ func TestPatchTreeConfig(t *testing.T) {
 	}
 }
 
-// TestDeprecatedDisableSoftCrash: the retired key sets nothing and is
-// reported with its replacement, whatever its case in the file.
-func TestDeprecatedDisableSoftCrash(t *testing.T) {
+// TestUnknownDisableSoftCrash: the retired key sets nothing and is reported
+// as an ignored key, whatever its case in the file.
+func TestUnknownDisableSoftCrash(t *testing.T) {
 	for _, key := range []string{"DisableSoftCrash", "disablesoftcrash"} {
 		t.Run(key, func(t *testing.T) {
 			viper.Reset()
@@ -779,9 +779,12 @@ func TestDeprecatedDisableSoftCrash(t *testing.T) {
 			if c.DisableShutdownCountdown {
 				t.Error("DisableSoftCrash must not set DisableShutdownCountdown")
 			}
-			got := DeprecatedKeys()
-			if len(got) != 1 || got["DisableSoftCrash"] != "DisableShutdownCountdown" {
-				t.Errorf("DeprecatedKeys() = %v", got)
+			unknown, err := UnknownKeys(c.FileData)
+			if err != nil {
+				t.Fatalf("UnknownKeys: %v", err)
+			}
+			if len(unknown) != 1 || !strings.EqualFold(unknown[0], key) {
+				t.Errorf("UnknownKeys() = %v, want %q", unknown, key)
 			}
 		})
 	}
@@ -797,7 +800,11 @@ func TestDeprecatedDisableSoftCrash(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !c.DisableShutdownCountdown || len(DeprecatedKeys()) != 0 {
-		t.Errorf("DisableShutdownCountdown %v, deprecated %v", c.DisableShutdownCountdown, DeprecatedKeys())
+	unknown, err := UnknownKeys(c.FileData)
+	if err != nil {
+		t.Fatalf("UnknownKeys: %v", err)
+	}
+	if !c.DisableShutdownCountdown || len(unknown) != 0 {
+		t.Errorf("DisableShutdownCountdown %v, unknown %v", c.DisableShutdownCountdown, unknown)
 	}
 }
