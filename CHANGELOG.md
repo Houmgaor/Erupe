@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Scenario JSON now round-trips losslessly (#40): 145,376 of 145,376 retail scenarios survive `.bin` → JSON → `.bin` (was 9,166). The parser keeps empty entries and the declared header count, preserves the chunk1 NPC dialog script after the `0xFF` sentinel, stores strings that are not valid CP932 as `raw_strings` instead of dropping them, recognises JKR-compressed chunk0 files (previously misread as inline), and preserves the size field, a trailing zero chunk2 size, and the rare missing sentinel. The new optional JSON fields (`tail`, `raw_strings`, `count`, `size`, `no_sentinel`, `chunk0.jkr`) only appear when a file needs them. `retailBaseline` for scenarios is raised to 145,376.
+- `BuildRengokuBinary` (JSON Hunting Road config) left the per-slot spawn candidate count array zeroed, so any server using `rengoku_data.json` served a binary that instantly crashed real clients on Hunting Road entry (#30, previously Mezeporta/Erupe#206). The flat `spawn_tables` schema also couldn't represent retail's multi-candidate spawn slots: it is replaced by `spawn_pools` (`RoadConfig.SpawnPools [][]SpawnTableConfig`), where each floor's `spawn_table_index` selects a pool the client rolls between via `spawn_weighting`; existing `spawn_tables` files keep working and are read as one-candidate pools. `writeSpawnSection` now writes real per-slot counts (always >= 1), `validateRengokuConfig` rejects empty pools, and `parseRengokuBinary` rejects zero-count slots instead of only checking pointer bounds. The JSON fallback also serves `ECD(JKR3(raw))` like retail, since the client always decompresses; the raw binary was being served uncompressed, which made the road unusable once the crash was fixed.
 
 ## [9.7.0] - 2026-12-05
 
@@ -50,7 +51,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Deprecated
 
 - `DisableSoftCrash` (misleading name) is ignored, as it has been since 9.4.0 despite that release's notes; Erupe now warns about it at startup. Use `DisableShutdownCountdown`.
-
 ### Removed
 
 - Releases no longer attach `SCHEMA.sql`: it was only the `0001` baseline, without the later migrations, and the schema is embedded in the binary and applied automatically.
