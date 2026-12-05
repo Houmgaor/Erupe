@@ -49,11 +49,12 @@ type ScenarioJSON struct {
 	Chunk2 *ScenarioRawChunkJSON `json:"chunk2,omitempty"`
 }
 
-// ScenarioChunk0JSON represents chunk0, which is either sub-header or inline format.
-// Exactly one of Subheader/Inline is non-nil.
+// ScenarioChunk0JSON represents chunk0, which is a sub-header, inline, or
+// JKR-compressed chunk. Exactly one of Subheader/Inline/JKR is non-nil.
 type ScenarioChunk0JSON struct {
 	Subheader *ScenarioSubheaderJSON `json:"subheader,omitempty"`
 	Inline    []ScenarioInlineEntry  `json:"inline,omitempty"`
+	JKR       *ScenarioRawChunkJSON  `json:"jkr,omitempty"`
 }
 
 // ScenarioChunk1JSON represents chunk1, which is either sub-header or raw JKR.
@@ -108,8 +109,40 @@ type ScenarioSubheaderJSON struct {
 	// plain UTF-8 string (backwards compatible, single-language) or a
 	// language-keyed object; see LocalizedString. The compiler converts the
 	// resolved value for the current session's language to null-terminated
-	// Shift-JIS on the wire.
+	// CP932 on the wire.
 	Strings []LocalizedString `json:"strings"`
+
+	// RawStrings is parallel to Strings. An entry is set (base64 of the
+	// original bytes) when the decoded text would not re-encode to the same
+	// CP932 bytes — invalid sequences, or characters the encoder normalizes.
+	// Raw entries win on compile, so those strings round-trip exactly instead
+	// of being dropped or rewritten. Omitted entirely when every string is
+	// encodable.
+	RawStrings []string `json:"raw_strings,omitempty"`
+
+	// Tail is everything after the last string, base64-encoded: the 0xFF
+	// end-of-strings sentinel (repeated in some files), any padding, and the
+	// rest of the chunk. Chunk1 keeps its NPC dialog script there and the
+	// metadata offsets point into it; chunk0 usually has only the sentinel.
+	// Preserved verbatim so the dialog is not lost.
+	Tail string `json:"tail,omitempty"`
+
+	// NoSentinel is set when the chunk has no bytes after the last string at
+	// all. A few retail files omit the 0xFF sentinel; the compiler must not
+	// add one back. Tail is then empty as well.
+	NoSentinel bool `json:"no_sentinel,omitempty"`
+
+	// Count is the entry count stored in the sub-header. It is only set when
+	// it differs from len(Strings): retail files occasionally declare more
+	// entries than are actually present before the sentinel (typically one
+	// missing trailing entry). Preserving the declared value keeps the header
+	// byte identical while Tail keeps the rest of the bytes.
+	Count uint8 `json:"count,omitempty"`
+
+	// Size is the u16 size field stored in the sub-header. It is only set when
+	// it differs from the actual chunk length: a few retail files declare two
+	// bytes less than they contain. Preserved so the header stays identical.
+	Size uint16 `json:"size,omitempty"`
 }
 
 // ScenarioInlineEntry is one entry in an inline-format chunk0.
@@ -120,6 +153,9 @@ type ScenarioSubheaderJSON struct {
 type ScenarioInlineEntry struct {
 	Index uint8           `json:"index"`
 	Text  LocalizedString `json:"text"`
+	// Raw is the original string bytes (base64, without the null terminator)
+	// when they would not re-encode identically; it wins on compile.
+	Raw string `json:"raw,omitempty"`
 }
 
 // ScenarioRawChunkJSON stores a JKR-compressed chunk as its raw compressed bytes.
@@ -182,15 +218,27 @@ func ParseScenarioBinary(data []byte) (*ScenarioJSON, error) {
 			result.Chunk2 = &ScenarioRawChunkJSON{
 				Data: base64.StdEncoding.EncodeToString(data[c2DataOff : c2DataOff+c2Size]),
 			}
+		} else {
+			// A zero size field with no data is still four bytes on disk;
+			// keep it so the container round-trips byte for byte.
+			result.Chunk2 = &ScenarioRawChunkJSON{}
 		}
 	}
 
 	return result, nil
 }
 
-// parseScenarioChunk0 auto-detects sub-header vs inline format.
-// The second byte being 0x00 is the pad byte in sub-headers; non-zero means inline.
+// parseScenarioChunk0 auto-detects JKR, sub-header, or inline format.
+// JKR chunks start with the same magic as chunk1. Otherwise the second byte
+// being 0x00 is the pad byte in sub-headers; non-zero means inline.
 func parseScenarioChunk0(data []byte) (*ScenarioChunk0JSON, error) {
+	if len(data) >= 4 && binary.LittleEndian.Uint32(data[0:4]) == jkrMagic {
+		return &ScenarioChunk0JSON{
+			JKR: &ScenarioRawChunkJSON{
+				Data: base64.StdEncoding.EncodeToString(data),
+			},
+		}, nil
+	}
 	if len(data) < 2 {
 		return &ScenarioChunk0JSON{}, nil
 	}
@@ -247,7 +295,7 @@ func parseScenarioSubheader(data []byte) (*ScenarioSubheaderJSON, error) {
 
 	metadata := base64.StdEncoding.EncodeToString(data[8:metaEnd])
 
-	plainStrings, err := scenarioReadStrings(data, metaEnd, entryCount)
+	plainStrings, rawStrings, tail, err := scenarioReadStrings(data, metaEnd, entryCount)
 	if err != nil {
 		return nil, err
 	}
@@ -258,75 +306,135 @@ func parseScenarioSubheader(data []byte) (*ScenarioSubheaderJSON, error) {
 		localized[i] = NewLocalizedPlain(s)
 	}
 
-	return &ScenarioSubheaderJSON{
-		Type:     chunkType,
-		Unknown1: unknown1,
-		Unknown2: unknown2,
-		Metadata: metadata,
-		Strings:  localized,
-	}, nil
+	sh := &ScenarioSubheaderJSON{
+		Type:       chunkType,
+		Unknown1:   unknown1,
+		Unknown2:   unknown2,
+		Metadata:   metadata,
+		Strings:    localized,
+		RawStrings: rawStrings,
+	}
+	// A tail that is only the end-of-strings sentinel is the default; omit it
+	// so ordinary files stay readable. A chunk with no tail at all is flagged
+	// so the compiler does not add a sentinel the original lacked.
+	switch {
+	case len(tail) == 0:
+		sh.NoSentinel = true
+	case !bytes.Equal(tail, []byte{0xFF}):
+		sh.Tail = base64.StdEncoding.EncodeToString(tail)
+	}
+	if entryCount != len(localized) {
+		sh.Count = uint8(entryCount)
+	}
+	if declared := int(binary.LittleEndian.Uint16(data[2:4])); declared != len(data) {
+		sh.Size = uint16(declared)
+	}
+	return sh, nil
 }
 
-// parseScenarioInline parses chunk0 inline format: {u8 index}{Shift-JIS string}{0x00}.
+// parseScenarioInline parses chunk0 inline format: {u8 index}{CP932 string}{0x00}.
 func parseScenarioInline(data []byte) ([]ScenarioInlineEntry, error) {
 	var result []ScenarioInlineEntry
 	pos := 0
 	for pos < len(data) {
 		if data[pos] == 0x00 {
-			pos++
+			pos++ // padding between entries
 			continue
 		}
 		idx := data[pos]
 		pos++
-		if pos >= len(data) {
-			break
-		}
 		end := pos
 		for end < len(data) && data[end] != 0x00 {
 			end++
 		}
-		if end > pos {
-			text, err := scenarioDecodeShiftJIS(data[pos:end])
-			if err != nil {
-				return nil, fmt.Errorf("inline entry at 0x%x: %w", pos, err)
-			}
-			result = append(result, ScenarioInlineEntry{Index: idx, Text: NewLocalizedPlain(text)})
+		if end >= len(data) {
+			// Unterminated final entry: leave it out rather than invent a
+			// terminator the original did not have.
+			break
 		}
+		raw := data[pos:end]
+		text, ok := scenarioStringRoundTrips(raw)
+		entry := ScenarioInlineEntry{Index: idx, Text: NewLocalizedPlain(text)}
+		if !ok {
+			entry.Raw = base64.StdEncoding.EncodeToString(raw)
+		}
+		result = append(result, entry)
 		pos = end + 1 // skip null terminator
 	}
 	return result, nil
 }
 
-// scenarioReadStrings scans for null-terminated Shift-JIS strings starting at
-// offset start, reading at most maxCount strings (0 = unlimited). Stops on 0xFF.
-func scenarioReadStrings(data []byte, start, maxCount int) ([]string, error) {
-	var result []string
+// scenarioReadStrings reads exactly count null-terminated CP932 strings from
+// offset start. Unlike the old scanner it keeps empty entries (a declared
+// empty trailing string is a real entry), and preserves any bytes that do not
+// re-encode identically as base64 (RawStrings), so the round trip is lossless.
+//
+// tail is everything after the last string, including the 0xFF end-of-strings
+// sentinel and any dialog script or padding that follows it. That is where
+// chunk1 keeps its NPC dialog, which the old parser dropped.
+func scenarioReadStrings(data []byte, start, count int) (texts []string, raws []string, tail []byte, err error) {
+	if count < 0 {
+		count = 0
+	}
 	pos := start
-	for pos < len(data) {
-		if maxCount > 0 && len(result) >= maxCount {
-			break
-		}
-		if data[pos] == 0x00 {
-			pos++
-			continue
-		}
-		if data[pos] == 0xFF {
+	for i := 0; i < count; i++ {
+		if pos >= len(data) || data[pos] == 0xFF {
+			// Declared count exceeds the strings actually present (retail
+			// files sometimes declare one more than they contain). Stop; the
+			// declared count is preserved by the caller and the rest of the
+			// chunk becomes Tail.
 			break
 		}
 		end := pos
 		for end < len(data) && data[end] != 0x00 {
 			end++
 		}
-		if end > pos {
-			text, err := scenarioDecodeShiftJIS(data[pos:end])
-			if err != nil {
-				return nil, fmt.Errorf("string at 0x%x: %w", pos, err)
-			}
-			result = append(result, text)
+		if end >= len(data) {
+			// Unterminated remainder: leave it in Tail so it survives.
+			break
+		}
+		raw := data[pos:end]
+		text, ok := scenarioStringRoundTrips(raw)
+		texts = append(texts, text)
+		raws = append(raws, "")
+		if !ok {
+			raws[len(raws)-1] = base64.StdEncoding.EncodeToString(raw)
 		}
 		pos = end + 1
 	}
-	return result, nil
+	if pos > len(data) {
+		pos = len(data)
+	}
+	raws = compactRawStrings(raws)
+	return texts, raws, data[pos:], nil
+}
+
+// scenarioStringRoundTrips decodes raw CP932 bytes and reports whether
+// re-encoding the result reproduces them exactly. Invalid sequences and
+// characters the encoder normalizes report false, so the caller keeps raw.
+func scenarioStringRoundTrips(raw []byte) (string, bool) {
+	if len(raw) == 0 {
+		return "", true
+	}
+	text, err := scenarioDecodeShiftJIS(raw)
+	if err != nil {
+		return "", false
+	}
+	if !bytes.Equal(stringsupport.UTF8ToSJIS(text), raw) {
+		return text, false
+	}
+	return text, true
+}
+
+// compactRawStrings drops the slice when no entry needed raw bytes, keeping
+// the common JSON free of a parallel array of empty strings.
+func compactRawStrings(raws []string) []string {
+	for _, r := range raws {
+		if r != "" {
+			return raws
+		}
+	}
+	return nil
 }
 
 // ── Compile: JSON → binary ───────────────────────────────────────────────────
@@ -378,8 +486,9 @@ func compileScenario(s *ScenarioJSON, lang string) ([]byte, error) {
 	_ = binary.Write(&buf, binary.BigEndian, uint32(len(chunk1)))
 	buf.Write(chunk0)
 	buf.Write(chunk1)
-	// Chunk2 preceded by its own size field
-	if len(chunk2) > 0 {
+	// Chunk2 is preceded by its own size field. A non-nil empty chunk2 means
+	// the original carried a zero size field, which is preserved.
+	if s.Chunk2 != nil {
 		_ = binary.Write(&buf, binary.BigEndian, uint32(len(chunk2)))
 		buf.Write(chunk2)
 	}
@@ -388,6 +497,9 @@ func compileScenario(s *ScenarioJSON, lang string) ([]byte, error) {
 }
 
 func compileScenarioChunk0(c *ScenarioChunk0JSON, lang string) ([]byte, error) {
+	if c.JKR != nil {
+		return compileScenarioRawChunk(c.JKR)
+	}
 	if c.Subheader != nil {
 		return compileScenarioSubheader(c.Subheader, lang)
 	}
@@ -405,33 +517,75 @@ func compileScenarioChunk1(c *ScenarioChunk1JSON, lang string) ([]byte, error) {
 }
 
 // compileScenarioSubheader builds the binary sub-header chunk:
-// [8-byte header][metadata][null-terminated Shift-JIS strings][0xFF]
+// [8-byte header][metadata][null-terminated CP932 strings][tail]
+//
+// tail includes the 0xFF end-of-strings sentinel and anything after it
+// (chunk1's dialog script). Old JSON without a tail gets the sentinel.
 func compileScenarioSubheader(sh *ScenarioSubheaderJSON, lang string) ([]byte, error) {
 	meta, err := base64.StdEncoding.DecodeString(sh.Metadata)
 	if err != nil {
 		return nil, fmt.Errorf("decode metadata base64: %w", err)
 	}
 
+	present := len(sh.Strings)
+	if len(sh.RawStrings) > present {
+		present = len(sh.RawStrings)
+	}
+
 	var strBuf bytes.Buffer
-	for _, s := range sh.Strings {
-		sjis, err := scenarioEncodeShiftJIS(s.Resolve(lang))
+	for i := 0; i < present; i++ {
+		if i < len(sh.RawStrings) && sh.RawStrings[i] != "" {
+			raw, err := base64.StdEncoding.DecodeString(sh.RawStrings[i])
+			if err != nil {
+				return nil, fmt.Errorf("decode raw string %d base64: %w", i, err)
+			}
+			strBuf.Write(raw)
+			strBuf.WriteByte(0x00)
+			continue
+		}
+		text := ""
+		if i < len(sh.Strings) {
+			text = sh.Strings[i].Resolve(lang)
+		}
+		sjis, err := scenarioEncodeShiftJIS(text)
 		if err != nil {
 			return nil, err
 		}
-		strBuf.Write(sjis) // sjis already has null terminator from helper
+		strBuf.Write(sjis) // includes null terminator
 	}
-	strBuf.WriteByte(0xFF) // end-of-strings sentinel
 
-	// Total size = 8-byte header + metadata + strings
+	switch {
+	case sh.NoSentinel:
+		// The original chunk ended after the last string; add nothing.
+	case sh.Tail != "":
+		tail, err := base64.StdEncoding.DecodeString(sh.Tail)
+		if err != nil {
+			return nil, fmt.Errorf("decode tail base64: %w", err)
+		}
+		strBuf.Write(tail)
+	default:
+		strBuf.WriteByte(0xFF) // end-of-strings sentinel
+	}
+
+	// Total size = 8-byte header + metadata + strings + tail
 	totalSize := 8 + len(meta) + strBuf.Len()
+
+	entryCount := present
+	if sh.Count != 0 {
+		entryCount = int(sh.Count)
+	}
+	declaredSize := totalSize
+	if sh.Size != 0 {
+		declaredSize = int(sh.Size)
+	}
 
 	var buf bytes.Buffer
 	buf.WriteByte(sh.Type)
 	buf.WriteByte(0x00) // pad (format detector)
 	// u16 LE total size
-	buf.WriteByte(byte(totalSize))
-	buf.WriteByte(byte(totalSize >> 8))
-	buf.WriteByte(byte(len(sh.Strings))) // entry count
+	buf.WriteByte(byte(declaredSize))
+	buf.WriteByte(byte(declaredSize >> 8))
+	buf.WriteByte(byte(entryCount))
 	buf.WriteByte(sh.Unknown1)
 	buf.WriteByte(byte(len(meta))) // metadata total size
 	buf.WriteByte(sh.Unknown2)
@@ -446,6 +600,15 @@ func compileScenarioInline(entries []ScenarioInlineEntry, lang string) ([]byte, 
 	var buf bytes.Buffer
 	for _, e := range entries {
 		buf.WriteByte(e.Index)
+		if e.Raw != "" {
+			raw, err := base64.StdEncoding.DecodeString(e.Raw)
+			if err != nil {
+				return nil, fmt.Errorf("decode inline raw string base64: %w", err)
+			}
+			buf.Write(raw)
+			buf.WriteByte(0x00)
+			continue
+		}
 		sjis, err := scenarioEncodeShiftJIS(e.Text.Resolve(lang))
 		if err != nil {
 			return nil, err
