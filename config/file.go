@@ -190,7 +190,7 @@ func UnknownKeys(data []byte) ([]string, error) {
 }
 
 func unknownKeys(node interface{}, t reflect.Type, path string, out *[]string) {
-	for t.Kind() == reflect.Ptr {
+	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
 	switch n := node.(type) {
