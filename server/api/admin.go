@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"erupe-ce/server/channelserver"
 	"erupe-ce/server/migrations"
 
 	"github.com/gorilla/mux"
@@ -340,10 +341,45 @@ func (s *APIServer) AdminDeleteNotice(w http.ResponseWriter, r *http.Request) {
 // ── Distributions ────────────────────────────────────────────────────────────
 
 // AdminDistribution is a distribution with its items, used for both the
-// create request and the detail response.
+// create request and the detail response. EventName and Description accept a
+// plain string or a {"jp": "…", "fr": "…"} language map; responses are
+// resolved to the server language.
 type AdminDistribution struct {
 	DistributionRow
 	Items []DistributionItemRow `json:"items"`
+}
+
+// UnmarshalJSON decodes a distribution request into DistributionRow. The
+// embedded struct is flattened into the same JSON object as Items.
+func (d *AdminDistribution) UnmarshalJSON(data []byte) error {
+	var p struct {
+		DistributionRow
+		Items []DistributionItemRow `json:"items"`
+	}
+	if err := json.Unmarshal(data, &p); err != nil {
+		return err
+	}
+	d.DistributionRow = p.DistributionRow
+	d.Items = p.Items
+	return nil
+}
+
+// adminLanguage is the language the API resolves stored text maps against:
+// the configured server language, so a response carries what players see by
+// default.
+func (s *APIServer) adminLanguage() string {
+	if s.erupeConfig == nil {
+		return ""
+	}
+	return s.erupeConfig.Language
+}
+
+// writeDistribution writes a distribution with its text resolved, so a
+// language map stored in the row does not leak into the API as raw JSON.
+func (s *APIServer) writeDistribution(w http.ResponseWriter, status int, d AdminDistribution) {
+	d.EventName = channelserver.NewLocalizedPlain(d.EventName.Resolve(s.adminLanguage()))
+	d.Description = channelserver.NewLocalizedPlain(d.Description.Resolve(s.adminLanguage()))
+	writeJSON(w, status, d)
 }
 
 // AdminListDistributions handles GET /v2/admin/distributions.
@@ -353,6 +389,10 @@ func (s *APIServer) AdminListDistributions(w http.ResponseWriter, r *http.Reques
 		s.logger.Error("Admin: list distributions failed", zap.Error(err))
 		writeError(w, http.StatusInternalServerError, "internal_error", "Internal server error")
 		return
+	}
+	for i := range rows {
+		rows[i].EventName = channelserver.NewLocalizedPlain(rows[i].EventName.Resolve(s.adminLanguage()))
+		rows[i].Description = channelserver.NewLocalizedPlain(rows[i].Description.Resolve(s.adminLanguage()))
 	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{"distributions": rows})
 }
@@ -383,7 +423,7 @@ func (s *APIServer) AdminGetDistribution(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusInternalServerError, "internal_error", "Internal server error")
 		return
 	}
-	writeJSON(w, http.StatusOK, AdminDistribution{DistributionRow: *found, Items: items})
+	s.writeDistribution(w, http.StatusOK, AdminDistribution{DistributionRow: *found, Items: items})
 }
 
 // AdminCreateDistribution handles POST /v2/admin/distributions.
@@ -402,11 +442,21 @@ func (s *APIServer) AdminCreateDistribution(w http.ResponseWriter, r *http.Reque
 			return
 		}
 	}
-	if body.EventName == "" {
-		body.EventName = "GM Gift!"
+	if body.EventName.Resolve("") == "" {
+		body.EventName = channelserver.NewLocalizedPlain("GM Gift!")
 	}
-	if body.Description == "" {
-		body.Description = "~C05You received a gift!"
+	if body.Description.Resolve("") == "" {
+		body.Description = channelserver.NewLocalizedPlain("~C05You received a gift!")
+	}
+	// The channel server writes both as uint16-length strings; a longer
+	// value would spill into the next field and corrupt the packet.
+	if _, maxLen := body.EventName.Lengths(s.adminLanguage()); maxLen+1 > 0xFFFF {
+		writeError(w, http.StatusBadRequest, "too_long", "Event name too long")
+		return
+	}
+	if _, maxLen := body.Description.Lengths(s.adminLanguage()); maxLen+1 > 0xFFFF {
+		writeError(w, http.StatusBadRequest, "too_long", "Description too long")
+		return
 	}
 	if body.TimesAcceptable <= 0 {
 		body.TimesAcceptable = 1
@@ -418,9 +468,9 @@ func (s *APIServer) AdminCreateDistribution(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	s.audit(r, "create distribution", zap.Int("distribution", id),
-		zap.String("name", body.EventName), zap.Int("items", len(body.Items)))
+		zap.String("name", body.EventName.Resolve(s.adminLanguage())), zap.Int("items", len(body.Items)))
 	body.ID = id
-	writeJSON(w, http.StatusCreated, body)
+	s.writeDistribution(w, http.StatusCreated, body)
 }
 
 // AdminDeleteDistribution handles DELETE /v2/admin/distributions/{id}.

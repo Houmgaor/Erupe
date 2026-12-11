@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	"erupe-ce/common/stringsupport"
 )
 
 // LocalizedString is a JSON field that unmarshals from either a plain string
@@ -47,6 +49,30 @@ func NewLocalizedPlain(s string) LocalizedString {
 // Used by tests and by callers building values in memory.
 func NewLocalizedMap(values map[string]string) LocalizedString {
 	return LocalizedString{values: values}
+}
+
+// Lengths returns the wire length in bytes of the given fallback language and
+// the longest form of the value (a short code such as "jp"; see Resolve).
+// Callers that write a length-prefixed string use it to reject a value that
+// does not fit the prefix, instead of letting it overflow into the next field.
+func (l LocalizedString) Lengths(fallback string) (fallbackLen, maxLen int) {
+	fallbackLen = wireLength(l.Resolve(fallback))
+	if l.values == nil {
+		return fallbackLen, fallbackLen
+	}
+	maxLen = fallbackLen
+	for lang := range l.values {
+		if n := wireLength(l.Resolve(lang)); n > maxLen {
+			maxLen = n
+		}
+	}
+	return fallbackLen, maxLen
+}
+
+// wireLength is the encoded byte length of a value on the channel wire, where
+// strings are Shift-JIS.
+func wireLength(s string) int {
+	return len(stringsupport.UTF8ToSJIS(s))
 }
 
 // UnmarshalJSON accepts either a JSON string or a JSON object.
