@@ -24,17 +24,17 @@ type Gacha struct {
 
 // GachaEntry represents a gacha entry (step/box).
 type GachaEntry struct {
-	EntryType      uint8   `db:"entry_type"`
-	ID             uint32  `db:"id"`
-	ItemType       uint8   `db:"item_type"`
-	ItemNumber     uint32  `db:"item_number"`
-	ItemQuantity   uint16  `db:"item_quantity"`
-	Weight         float64 `db:"weight"`
-	Rarity         uint8   `db:"rarity"`
-	Rolls          uint8   `db:"rolls"`
-	FrontierPoints uint16  `db:"frontier_points"`
-	DailyLimit     uint8   `db:"daily_limit"`
-	Name           string  `db:"name"`
+	EntryType      uint8           `db:"entry_type"`
+	ID             uint32          `db:"id"`
+	ItemType       uint8           `db:"item_type"`
+	ItemNumber     uint32          `db:"item_number"`
+	ItemQuantity   uint16          `db:"item_quantity"`
+	Weight         float64         `db:"weight"`
+	Rarity         uint8           `db:"rarity"`
+	Rolls          uint8           `db:"rolls"`
+	FrontierPoints uint16          `db:"frontier_points"`
+	DailyLimit     uint8           `db:"daily_limit"`
+	Name           LocalizedString `db:"name"`
 }
 
 // GachaItem represents a single item in a gacha pool.
