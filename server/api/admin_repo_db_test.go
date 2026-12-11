@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"erupe-ce/server/channelserver"
 	"erupe-ce/server/migrations"
 
 	"github.com/jmoiron/sqlx"
@@ -96,7 +97,7 @@ func TestAdminRepoAgainstPostgres(t *testing.T) {
 	}
 
 	item, qty := 482, 3
-	did, err := repo.CreateDistribution(ctx, DistributionRow{Type: 1, EventName: "T", Description: "d", TimesAcceptable: 1},
+	did, err := repo.CreateDistribution(ctx, DistributionRow{Type: 1, EventName: channelserver.NewLocalizedPlain("T"), Description: channelserver.NewLocalizedPlain("d"), TimesAcceptable: 1},
 		[]DistributionItemRow{{ItemType: 7, ItemID: &item, Quantity: &qty}})
 	if err != nil {
 		t.Fatal(err)

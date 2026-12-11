@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Localizable database content (#37): text columns in content files accept a language map (`{"jp": "…", "fr": "…"}`) as well as a plain string. It is stored as JSON in the existing text column and resolved per session with the same fallback as quest JSON, so existing rows and files keep working. First surfaces: gacha shop names and gacha roll names, gift-box distribution names/descriptions (including the description packet), campaign titles/rewards and categories, and tournament names, cup names/descriptions and sub-event names.
+- Localizable database content (#37): text columns in content files accept a language map (`{"jp": "…", "fr": "…"}`) as well as a plain string. It is stored as JSON in the existing text column and resolved per session with the same fallback as quest JSON, so existing rows and files keep working. First surfaces: gacha shop names and gacha roll names, gift-box distribution names/descriptions (including the description packet), campaign titles/rewards and categories, and tournament names, cup names/descriptions and sub-event names. The admin API (`/v2/admin/distributions`) also accepts a language map for `eventName`/`description`, stores it the same way, and answers with the text resolved to the server language; a value that would not fit the packet's length prefix is rejected with 400.
 
 ### Fixed
 

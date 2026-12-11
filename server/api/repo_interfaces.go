@@ -3,6 +3,8 @@ package api
 import (
 	"context"
 	"time"
+
+	"erupe-ce/server/channelserver"
 )
 
 // Repository interfaces decouple API server business logic from concrete
@@ -127,21 +129,26 @@ type NoticeRow struct {
 
 // DistributionRow is a gift-box distribution header.
 type DistributionRow struct {
-	ID              int        `db:"id" json:"id"`
-	CharacterID     *uint32    `db:"character_id" json:"characterId"`
-	Type            int        `db:"type" json:"type"`
-	Deadline        *time.Time `db:"deadline" json:"deadline"`
-	EventName       string     `db:"event_name" json:"eventName"`
-	Description     string     `db:"description" json:"description"`
-	TimesAcceptable int        `db:"times_acceptable" json:"timesAcceptable"`
-	MinHR           *int       `db:"min_hr" json:"minHr"`
-	MaxHR           *int       `db:"max_hr" json:"maxHr"`
-	MinSR           *int       `db:"min_sr" json:"minSr"`
-	MaxSR           *int       `db:"max_sr" json:"maxSr"`
-	MinGR           *int       `db:"min_gr" json:"minGr"`
-	MaxGR           *int       `db:"max_gr" json:"maxGr"`
-	Rights          *int       `db:"rights" json:"rights"`
-	Selection       *bool      `db:"selection" json:"selection"`
+	ID          int        `db:"id" json:"id"`
+	CharacterID *uint32    `db:"character_id" json:"characterId"`
+	Type        int        `db:"type" json:"type"`
+	Deadline    *time.Time `db:"deadline" json:"deadline"`
+	// EventName and Description are text columns that may hold either a plain
+	// string or a language map (JSON), so they scan and bind through the
+	// localized type. The API exposes them as plain strings: read form is
+	// resolved (falling back to the server language), write form accepts a
+	// plain string or a {"jp": "…", "fr": "…"} object.
+	EventName       channelserver.LocalizedString `db:"event_name" json:"eventName"`
+	Description     channelserver.LocalizedString `db:"description" json:"description"`
+	TimesAcceptable int                           `db:"times_acceptable" json:"timesAcceptable"`
+	MinHR           *int                          `db:"min_hr" json:"minHr"`
+	MaxHR           *int                          `db:"max_hr" json:"maxHr"`
+	MinSR           *int                          `db:"min_sr" json:"minSr"`
+	MaxSR           *int                          `db:"max_sr" json:"maxSr"`
+	MinGR           *int                          `db:"min_gr" json:"minGr"`
+	MaxGR           *int                          `db:"max_gr" json:"maxGr"`
+	Rights          *int                          `db:"rights" json:"rights"`
+	Selection       *bool                         `db:"selection" json:"selection"`
 }
 
 // DistributionItemRow is one item inside a distribution.
