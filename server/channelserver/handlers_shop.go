@@ -197,7 +197,7 @@ func handleMsgMhfEnumerateShop(s *Session, p mhfpacket.MHFPacket) {
 			bf.WriteUint16(ge.FrontierPoints)
 			bf.WriteUint8(ge.DailyLimit)
 			if ge.EntryType < 10 {
-				ps.Uint8(bf, ge.Name, true)
+				ps.Uint8(bf, ge.Name.Resolve(s.Lang()), true)
 			} else {
 				bf.WriteUint8(0)
 			}

@@ -407,31 +407,31 @@ type MercenaryRepo interface {
 
 // Tournament represents a tournament schedule entry.
 type Tournament struct {
-	ID         uint32 `db:"id"`
-	Name       string `db:"name"`
-	StartTime  int64  `db:"start_time"`
-	EntryEnd   int64  `db:"entry_end"`
-	RankingEnd int64  `db:"ranking_end"`
-	RewardEnd  int64  `db:"reward_end"`
+	ID         uint32          `db:"id"`
+	Name       LocalizedString `db:"name"`
+	StartTime  int64           `db:"start_time"`
+	EntryEnd   int64           `db:"entry_end"`
+	RankingEnd int64           `db:"ranking_end"`
+	RewardEnd  int64           `db:"reward_end"`
 }
 
 // TournamentCup represents a competition category within a tournament.
 type TournamentCup struct {
-	ID          uint32 `db:"id"`
-	CupGroup    int16  `db:"cup_group"`
-	CupType     int16  `db:"cup_type"`
-	Unk         int16  `db:"unk"`
-	Name        string `db:"name"`
-	Description string `db:"description"`
+	ID          uint32          `db:"id"`
+	CupGroup    int16           `db:"cup_group"`
+	CupType     int16           `db:"cup_type"`
+	Unk         int16           `db:"unk"`
+	Name        LocalizedString `db:"name"`
+	Description LocalizedString `db:"description"`
 }
 
 // TournamentSubEvent represents a specific hunt/fish target within a cup group.
 type TournamentSubEvent struct {
-	ID           uint32 `db:"id"`
-	CupGroup     int16  `db:"cup_group"`
-	EventSubType int16  `db:"event_sub_type"`
-	QuestFileID  uint32 `db:"quest_file_id"`
-	Name         string `db:"name"`
+	ID           uint32          `db:"id"`
+	CupGroup     int16           `db:"cup_group"`
+	EventSubType int16           `db:"event_sub_type"`
+	QuestFileID  uint32          `db:"quest_file_id"`
+	Name         LocalizedString `db:"name"`
 }
 
 // TournamentRankEntry is a single entry in a leaderboard.

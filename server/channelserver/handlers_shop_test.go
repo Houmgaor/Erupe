@@ -96,7 +96,7 @@ func TestHandleMsgMhfEnumerateShop_Case2_GachaDetail(t *testing.T) {
 		shopType: 1, // non-box
 		allEntries: []GachaEntry{
 			{ID: 10, EntryType: 1, ItemType: 1, ItemNumber: 100, ItemQuantity: 5,
-				Weight: 50, Rarity: 2, Rolls: 1, FrontierPoints: 10, DailyLimit: 3, Name: "Item1"},
+				Weight: 50, Rarity: 2, Rolls: 1, FrontierPoints: 10, DailyLimit: 3, Name: NewLocalizedPlain("Item1")},
 		},
 		entryItems: map[uint32][]GachaItem{
 			10: {{ItemType: 1, ItemID: 500, Quantity: 1}},

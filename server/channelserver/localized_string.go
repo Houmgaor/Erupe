@@ -43,6 +43,12 @@ func NewLocalizedPlain(s string) LocalizedString {
 	return LocalizedString{plain: s}
 }
 
+// NewLocalizedMap wraps a language map (same shape as the JSON object form).
+// Used by tests and by callers building values in memory.
+func NewLocalizedMap(values map[string]string) LocalizedString {
+	return LocalizedString{values: values}
+}
+
 // UnmarshalJSON accepts either a JSON string or a JSON object.
 func (l *LocalizedString) UnmarshalJSON(data []byte) error {
 	trimmed := bytes.TrimSpace(data)
