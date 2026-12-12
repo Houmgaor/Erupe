@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/gorilla/mux"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -52,41 +54,145 @@ func (s *APIServer) registerAdminRoutes(v2 *mux.Router) {
 	admin := v2.PathPrefix("/admin").Subrouter()
 	admin.Use(s.AuthMiddleware, s.AdminMiddleware)
 
-	admin.HandleFunc("/users", s.AdminSearchUsers).Methods("GET")
-	admin.HandleFunc("/users/{id:[0-9]+}", s.AdminGetUser).Methods("GET")
-	admin.HandleFunc("/users/{id:[0-9]+}", s.AdminUpdateUser).Methods("PATCH")
-	admin.HandleFunc("/users/{id:[0-9]+}/password", s.AdminSetPassword).Methods("POST")
-	admin.HandleFunc("/users/{id:[0-9]+}/ban", s.AdminBan).Methods("POST")
-	admin.HandleFunc("/users/{id:[0-9]+}/ban", s.AdminUnban).Methods("DELETE")
+	// Routes are scoped so that a key only reaches what it was issued for
+	// (see scopes.go). Session tokens are unaffected: RequireScope lets them
+	// through and AdminMiddleware's operator check is the only gate.
+	users := admin.PathPrefix("").Subrouter()
+	users.Use(s.RequireScope(ScopeAdminUsers))
+	users.HandleFunc("/users", s.AdminSearchUsers).Methods("GET")
+	users.HandleFunc("/users/{id:[0-9]+}", s.AdminGetUser).Methods("GET")
+	users.HandleFunc("/users/{id:[0-9]+}", s.AdminUpdateUser).Methods("PATCH")
+	users.HandleFunc("/users/{id:[0-9]+}/password", s.AdminSetPassword).Methods("POST")
+	users.HandleFunc("/users/{id:[0-9]+}/ban", s.AdminBan).Methods("POST")
+	users.HandleFunc("/users/{id:[0-9]+}/ban", s.AdminUnban).Methods("DELETE")
 
-	admin.HandleFunc("/notices", s.AdminListNotices).Methods("GET")
-	admin.HandleFunc("/notices", s.AdminCreateNotice).Methods("POST")
-	admin.HandleFunc("/notices/{id:[0-9]+}", s.AdminDeleteNotice).Methods("DELETE")
+	users.HandleFunc("/notices", s.AdminListNotices).Methods("GET")
+	users.HandleFunc("/notices", s.AdminCreateNotice).Methods("POST")
+	users.HandleFunc("/notices/{id:[0-9]+}", s.AdminDeleteNotice).Methods("DELETE")
 
-	admin.HandleFunc("/distributions", s.AdminListDistributions).Methods("GET")
-	admin.HandleFunc("/distributions", s.AdminCreateDistribution).Methods("POST")
-	admin.HandleFunc("/distributions/{id:[0-9]+}", s.AdminGetDistribution).Methods("GET")
-	admin.HandleFunc("/distributions/{id:[0-9]+}", s.AdminDeleteDistribution).Methods("DELETE")
+	users.HandleFunc("/distributions", s.AdminListDistributions).Methods("GET")
+	users.HandleFunc("/distributions", s.AdminCreateDistribution).Methods("POST")
+	users.HandleFunc("/distributions/{id:[0-9]+}", s.AdminGetDistribution).Methods("GET")
+	users.HandleFunc("/distributions/{id:[0-9]+}", s.AdminDeleteDistribution).Methods("DELETE")
 
-	admin.HandleFunc("/events", s.AdminListEvents).Methods("GET")
-	admin.HandleFunc("/events/{type}", s.AdminStartEvent).Methods("PUT")
-	admin.HandleFunc("/events/{type}", s.AdminStopEvent).Methods("DELETE")
+	users.HandleFunc("/api-keys", s.AdminListAPIKeys).Methods("GET")
+	users.HandleFunc("/api-keys", s.AdminCreateAPIKey).Methods("POST")
+	users.HandleFunc("/api-keys/{id:[0-9]+}", s.AdminDeleteAPIKey).Methods("DELETE")
 
-	admin.HandleFunc("/players", s.AdminListPlayers).Methods("GET")
-	admin.HandleFunc("/raviente", s.AdminRaviente).Methods("GET")
-	admin.HandleFunc("/raviente/start", s.AdminStartRaviente).Methods("PUT", "POST")
-	admin.HandleFunc("/raviente/stop", s.AdminStopRaviente).Methods("DELETE", "POST")
+	users.HandleFunc("/audit", s.AdminListAudit).Methods("GET")
 
-	admin.HandleFunc("/content/reload", s.AdminReloadContent).Methods("POST")
+	users.HandleFunc("/config", s.AdminGetConfig).Methods("GET")
+	users.HandleFunc("/config", s.AdminPatchConfig).Methods("PATCH")
 
-	admin.HandleFunc("/config", s.AdminGetConfig).Methods("GET")
-	admin.HandleFunc("/config", s.AdminPatchConfig).Methods("PATCH")
+	events := admin.PathPrefix("").Subrouter()
+	events.Use(s.RequireScope(ScopeAdminEvents))
+	events.HandleFunc("/events", s.AdminListEvents).Methods("GET")
+	events.HandleFunc("/events/{type}", s.AdminStartEvent).Methods("PUT")
+	events.HandleFunc("/events/{type}", s.AdminStopEvent).Methods("DELETE")
+
+	// read:players is enough for the live views, so a monitoring key can be
+	// issued without any admin scope.
+	live := admin.PathPrefix("").Subrouter()
+	live.Use(s.RequireScope(ScopeReadPlayers))
+	live.HandleFunc("/players", s.AdminListPlayers).Methods("GET")
+	live.HandleFunc("/raviente", s.AdminRaviente).Methods("GET")
+
+	ravi := admin.PathPrefix("").Subrouter()
+	ravi.Use(s.RequireScope(ScopeAdminRaviente))
+	ravi.HandleFunc("/raviente/start", s.AdminStartRaviente).Methods("PUT", "POST")
+	ravi.HandleFunc("/raviente/stop", s.AdminStopRaviente).Methods("DELETE", "POST")
+
+	content := admin.PathPrefix("").Subrouter()
+	content.Use(s.RequireScope(ScopeAdminContent))
+	content.HandleFunc("/content/reload", s.AdminReloadContent).Methods("POST")
 }
 
-// audit logs a mutation with the operator who made it.
+// audit records a mutation with the operator who made it: in the server log,
+// and in the persistent admin_audit table read by GET /v2/admin/audit. Logging
+// alone was not enough to answer "who kicked this player yesterday" once the
+// logs rotated.
+//
+// The zap fields are kept for the log line, and the first scalar fields also
+// go into the table's target/detail columns. Never pass a secret (password,
+// token) as a field.
 func (s *APIServer) audit(r *http.Request, action string, fields ...zap.Field) {
-	opID, _ := UserIDFromContext(r.Context())
-	s.logger.Info("Admin: "+action, append([]zap.Field{zap.Uint32("operator", opID)}, fields...)...)
+	opID, hasOp := UserIDFromContext(r.Context())
+	keyID, hasKey := APIKeyIDFromContext(r.Context())
+
+	logFields := make([]zap.Field, 0, len(fields)+2)
+	logFields = append(logFields, zap.Uint32("operator", opID))
+	logFields = append(logFields, fields...)
+	if hasKey {
+		logFields = append(logFields, zap.Int("apiKey", keyID))
+	}
+	s.logger.Info("Admin: "+action, logFields...)
+
+	if s.auditRepo == nil {
+		return
+	}
+	entry := AuditEntry{
+		Action: action,
+		Target: auditTarget(fields),
+		Detail: auditDetail(fields),
+		Remote: requestRemote(r),
+	}
+	if hasOp {
+		entry.ActorID = &opID
+	}
+	if hasKey {
+		entry.KeyID = &keyID
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Second)
+	defer cancel()
+	if err := s.auditRepo.Record(ctx, entry); err != nil {
+		s.logger.Warn("Admin: audit record failed", zap.String("action", action), zap.Error(err))
+	}
+}
+
+// auditTarget renders the first zap field as the audited target, e.g. the
+// user id or the notice id.
+func auditTarget(fields []zapcore.Field) string {
+	for _, f := range fields {
+		if v, ok := zapFieldScalar(f); ok {
+			return f.Key + "=" + v
+		}
+	}
+	return ""
+}
+
+// auditDetail renders the remaining scalar fields as a compact summary.
+func auditDetail(fields []zapcore.Field) string {
+	parts := make([]string, 0, len(fields))
+	for i, f := range fields {
+		if i == 0 {
+			continue
+		}
+		if v, ok := zapFieldScalar(f); ok {
+			parts = append(parts, f.Key+"="+v)
+		}
+	}
+	return strings.Join(parts, " ")
+}
+
+// zapFieldScalar renders the scalar zap field kinds the audit uses. Anything
+// else (objects, errors) is left to the log line.
+func zapFieldScalar(f zapcore.Field) (string, bool) {
+	switch f.Type {
+	case zapcore.Int64Type:
+		return strconv.FormatInt(f.Integer, 10), true
+	case zapcore.Uint64Type:
+		return strconv.FormatUint(uint64(f.Integer), 10), true
+	case zapcore.Float64Type:
+		return fmt.Sprint(f.Interface), true
+	case zapcore.BoolType:
+		return strconv.FormatBool(f.Integer != 0), true
+	case zapcore.StringType:
+		if f.String == "" {
+			return "", false
+		}
+		return f.String, true
+	}
+	return "", false
 }
 
 func writeJSON(w http.ResponseWriter, status int, v interface{}) {
