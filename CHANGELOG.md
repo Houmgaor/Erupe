@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Dependency refresh: `golang.org/x/crypto` 0.54.0 → 0.61.0 and `golang.org/x/text` 0.40.0 → 0.45.0 (with `x/net` 0.64.0 and `x/sys` 0.51.0 pulled in), the only modules that were behind. Build, `go vet`, `go test -race ./...` and `golangci-lint` are clean; no API used by Erupe changed.
+
 - CI coverage floor raised from 50% to 74% (the suite reaches 75.2% with the test database attached). New tests cover the `erupe-cli` read-only commands, the channel server's connection capture (`startCapture`, `NewSession`), and the screenshot route served through the real router.
 
 - Durable per-character savedata snapshots (#77): `savedata_snapshots` keeps complete timestamped copies (compressed save and its checksum, the character fields the save writes, and the house columns), taken on a save that changed the data once `SavedataBackups.Interval` has passed — real time, not the game-world clock, which jumps with events. Retention keeps the newest `MaxPerChar` and drops anything past `MaxAgeDays`; the newest is always kept. Browsable, downloadable and restorable with `GET|POST /v2/admin/characters/{id}/snapshots*` and `erupe-cli snapshots`, with `admin:users` scope and audit. A restore captures the state it replaces first, so it is reversible, and is refused while the character is logged in (its client would overwrite it). No file-injection path: a hand-written `.bin` needs the right nullcomp compression and hash, which is how characters get lost.
