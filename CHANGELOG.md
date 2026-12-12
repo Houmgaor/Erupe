@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Self-service character transfer: `GET /v2/characters/{id}/export` now returns a versioned export the player can download themselves (enabled by `SavedataExport.Enabled`, gated by `SavedataExport.MaxExportsPerHr`, refused for unfinished characters, a failing save checksum, or a pending import), and `POST /v2/characters/{id}/import-token` lets the player issue their own one-time import token (`SavedataExport.TokenTTL`, `MaxTokensPerHr`) instead of asking an operator for `saveutil grant-import`.
+- `ImportSave` now verifies the exported `savedata_hash` against the decompressed blob and rejects a mismatch with 400, so neither a corrupt nor a tampered save can be imported.
 - Localizable database content (#37): text columns in content files accept a language map (`{"jp": "…", "fr": "…"}`) as well as a plain string. It is stored as JSON in the existing text column and resolved per session with the same fallback as quest JSON, so existing rows and files keep working. First surfaces: gacha shop names and gacha roll names, gift-box distribution names/descriptions (including the description packet), campaign titles/rewards and categories, and tournament names, cup names/descriptions and sub-event names. The admin API (`/v2/admin/distributions`) also accepts a language map for `eventName`/`description`, stores it the same way, and answers with the text resolved to the server language; a value that would not fit the packet's length prefix is rejected with 400.
 
 ### Fixed

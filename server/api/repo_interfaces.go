@@ -67,6 +67,9 @@ type APICharacterRepo interface {
 	GetForUser(ctx context.Context, userID uint32) ([]Character, error)
 	// ExportSave returns the full character row as a map.
 	ExportSave(ctx context.Context, userID, charID uint32) (map[string]interface{}, error)
+	// ExportSaveState returns a character's save checksum and any pending
+	// import token, for the self-service export preconditions.
+	ExportSaveState(ctx context.Context, userID, charID uint32) (*CharacterSaveState, error)
 	// GrantImportToken sets a one-time import token for a character owned by userID.
 	GrantImportToken(ctx context.Context, charID, userID uint32, token string, expiry time.Time) error
 	// RevokeImportToken clears any pending import token for a character owned by userID.
@@ -74,6 +77,14 @@ type APICharacterRepo interface {
 	// ImportSave atomically validates+consumes the import token and writes all save blobs.
 	// Returns an error if the token is invalid, expired, or the character doesn't belong to userID.
 	ImportSave(ctx context.Context, charID, userID uint32, token string, blobs SaveBlobs) error
+}
+
+// CharacterSaveState is the subset of a characters row the self-service
+// export needs to decide whether the save is safe to hand out.
+type CharacterSaveState struct {
+	SavedataHash []byte // nil when no checksum was ever stored
+	// ImportTokenActive is true while a pending import token is still valid.
+	ImportTokenActive bool
 }
 
 // APIEventRepo defines the contract for read-only event data access.

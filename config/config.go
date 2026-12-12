@@ -82,6 +82,7 @@ type Config struct {
 	PatchServerFile           string   // File patch server override
 	DeleteOnSaveCorruption    bool     // Attempts to save corrupted data will flag the save for deletion
 	DisableSaveIntegrityCheck bool     // Skip SHA-256 hash verification on load (needed for cross-server save transfers)
+	SavedataExport            SavedataExportOptions
 	ClientMode                string
 	RealClientMode            Mode   `mapstructure:"-"` // Derived from ClientMode
 	QuestCacheExpiry          int    // Number of seconds to keep quest data cached
@@ -209,6 +210,17 @@ type SaveDumpOptions struct {
 	Enabled    bool
 	RawEnabled bool
 	OutputDir  string
+}
+
+// SavedataExportOptions governs the player-facing character export
+// (GET /v2/characters/{id}/export) and the self-service import token
+// (POST /v2/characters/{id}/import-token). Downloading gains more than the
+// usual launcher window can leak, hence the dedicated rate limits.
+type SavedataExportOptions struct {
+	Enabled         bool // Serve save exports to players at all
+	TokenTTL        int  // Validity of a self-service import token, in seconds (default 3600)
+	MaxExportsPerHr int  // Full exports allowed per user per hour, 0 = unlimited
+	MaxTokensPerHr  int  // Import tokens issued per user per hour, 0 = unlimited
 }
 
 type ScreenshotsOptions struct {
@@ -488,6 +500,14 @@ func registerDefaults(v *viper.Viper) {
 	v.SetDefault("SaveDumps", SaveDumpOptions{
 		Enabled:   true,
 		OutputDir: "save-backups",
+	})
+
+	// SavedataExport: off by default, operators opt in.
+	v.SetDefault("SavedataExport", SavedataExportOptions{
+		Enabled:         false,
+		TokenTTL:        3600,
+		MaxExportsPerHr: 6,
+		MaxTokensPerHr:  6,
 	})
 
 	// Screenshots

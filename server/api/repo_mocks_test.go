@@ -76,9 +76,15 @@ type mockAPICharacterRepo struct {
 	exportResult map[string]interface{}
 	exportErr    error
 
+	saveState    *CharacterSaveState
+	saveStateErr error
+
 	grantImportTokenErr  error
 	revokeImportTokenErr error
 	importSaveErr        error
+
+	// Imports records the blob sets ImportSave was called with.
+	Imports []SaveBlobs
 }
 
 func (m *mockAPICharacterRepo) GetNewCharacter(_ context.Context, _ uint32) (Character, error) {
@@ -113,6 +119,10 @@ func (m *mockAPICharacterRepo) ExportSave(_ context.Context, _, _ uint32) (map[s
 	return m.exportResult, m.exportErr
 }
 
+func (m *mockAPICharacterRepo) ExportSaveState(_ context.Context, _, _ uint32) (*CharacterSaveState, error) {
+	return m.saveState, m.saveStateErr
+}
+
 func (m *mockAPICharacterRepo) GrantImportToken(_ context.Context, _, _ uint32, _ string, _ time.Time) error {
 	return m.grantImportTokenErr
 }
@@ -121,8 +131,12 @@ func (m *mockAPICharacterRepo) RevokeImportToken(_ context.Context, _, _ uint32)
 	return m.revokeImportTokenErr
 }
 
-func (m *mockAPICharacterRepo) ImportSave(_ context.Context, _, _ uint32, _ string, _ SaveBlobs) error {
-	return m.importSaveErr
+func (m *mockAPICharacterRepo) ImportSave(_ context.Context, _, _ uint32, _ string, blobs SaveBlobs) error {
+	if m.importSaveErr != nil {
+		return m.importSaveErr
+	}
+	m.Imports = append(m.Imports, blobs)
+	return nil
 }
 
 // mockAPIEventRepo implements APIEventRepo for testing.

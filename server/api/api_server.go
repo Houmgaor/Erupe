@@ -45,6 +45,26 @@ type APIServer struct {
 	// It gives the operator API access to live, in-memory game state.
 	gameControlMu sync.RWMutex
 	gameControl   gamecontrol.Control
+
+	// Per-account limits on the player-facing save export endpoints.
+	exportLimiter     *rateLimiter
+	tokenGrantLimiter *rateLimiter
+}
+
+// rateLimitWindow is the period the save export limits are counted over.
+const rateLimitWindow = time.Hour
+
+// ensureLimiters lazily builds the save export limiters from config. They are
+// built on first use so tests that construct an APIServer literal still work.
+func (s *APIServer) ensureLimiters() {
+	s.Lock()
+	defer s.Unlock()
+	if s.exportLimiter == nil {
+		s.exportLimiter = newRateLimiter(s.erupeConfig.SavedataExport.MaxExportsPerHr, rateLimitWindow)
+	}
+	if s.tokenGrantLimiter == nil {
+		s.tokenGrantLimiter = newRateLimiter(s.erupeConfig.SavedataExport.MaxTokensPerHr, rateLimitWindow)
+	}
 }
 
 // NewAPIServer creates a new Server type.
@@ -118,6 +138,7 @@ func (s *APIServer) Start() error {
 	v2Auth.HandleFunc("/characters/{id}", s.DeleteCharacter).Methods("DELETE")
 	v2Auth.HandleFunc("/characters/{id}/export", s.ExportSave).Methods("GET")
 	v2Auth.HandleFunc("/characters/{id}/import", s.ImportSave).Methods("POST")
+	v2Auth.HandleFunc("/characters/{id}/import-token", s.IssueImportToken).Methods("POST")
 
 	// Operator endpoints (session token + users.op).
 	s.registerAdminRoutes(v2)

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -21,6 +22,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -377,9 +379,60 @@ func (s *APIServer) DeleteCharacter(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(struct{}{})
 }
 
-// ExportSave handles GET /characters/{id}/export (v2) or POST /character/export (legacy),
-// returning the full character database row as JSON for backup purposes.
+// SaveExportResponse is the JSON body of a player-facing save export. It is
+// what ImportSave accepts under its "character" key, plus a manifest so the
+// player can tell whether the file is usable on another server.
+type SaveExportResponse struct {
+	// Manifest names the server version the save was produced on: saves are
+	// binary blobs whose layout depends on ClientMode, so transferring across
+	// versions is not supported.
+	Manifest  SaveExportManifest     `json:"manifest"`
+	Character map[string]interface{} `json:"character"`
+}
+
+// SaveExportManifest identifies the origin of an exported save.
+type SaveExportManifest struct {
+	Format        string `json:"format"`
+	ExportedAt    string `json:"exportedAt"`
+	ClientMode    string `json:"clientMode"`
+	ServerVersion string `json:"serverVersion"`
+	CharacterID   uint32 `json:"characterId"`
+	Name          string `json:"name"`
+}
+
+// ImportTokenResponse is returned when a player issues their own import token.
+type ImportTokenResponse struct {
+	Token     string `json:"import_token"`
+	ExpiresAt string `json:"expires_at"`
+}
+
+// saveExportFormat versions the export envelope above.
+const saveExportFormat = "erupe-save-export/1"
+
+// ExportSave handles GET /v2/characters/{id}/export (player, authenticated) or
+// POST /character/export (legacy body-token form, single-use during migration).
+//
+// The export is a full copy of the character row, save blobs included, so it
+// is deliberately gated:
+//   - SavedataExport.Enabled must be true, or the endpoint is invisible (404).
+//   - the character must belong to the caller (exportSave runs the ownership
+//     check in SQL); unknown and foreign IDs look identical (404).
+//   - in-progress characters have no save worth taking (409).
+//   - a save that fails its stored checksum is refused unless the server runs
+//     with DisableSaveIntegrityCheck (409): shipping a corrupt save would only
+//     move the problem to the destination server.
+//   - a pending import token blocks export: odds are the player is halfway
+//     through a transfer and the local save is stale.
+//   - one entry is consumed from the per-account hourly limit.
+//
+// The format string and body layout match ImportSave, so a file downloaded
+// here can be posted back to any Erupe running the same ClientMode.
 func (s *APIServer) ExportSave(w http.ResponseWriter, r *http.Request) {
+	if !s.erupeConfig.SavedataExport.Enabled {
+		writeError(w, http.StatusNotFound, "export_disabled", "Save export is disabled on this server")
+		return
+	}
+	s.ensureLimiters()
 	ctx := r.Context()
 	userID, ok := UserIDFromContext(ctx)
 	var charID uint32
@@ -411,17 +464,156 @@ func (s *APIServer) ExportSave(w http.ResponseWriter, r *http.Request) {
 		}
 		charID = reqData.CharID
 	}
+
+	isNew, err := s.charRepo.IsNew(charID)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "not_found", "No such character")
+		return
+	} else if err != nil {
+		s.logger.Error("Failed to check character state", zap.Error(err), zap.Uint32("charID", charID))
+		writeError(w, http.StatusInternalServerError, "internal_error", "Internal server error")
+		return
+	}
+	if isNew {
+		writeError(w, http.StatusConflict, "character_incomplete", "Finish creating this character before exporting it")
+		return
+	}
+
+	state, err := s.charRepo.ExportSaveState(ctx, userID, charID)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "not_found", "No such character")
+		return
+	} else if err != nil {
+		s.logger.Error("Failed to read save state", zap.Error(err), zap.Uint32("charID", charID))
+		writeError(w, http.StatusInternalServerError, "internal_error", "Internal server error")
+		return
+	}
+	if state.ImportTokenActive {
+		writeError(w, http.StatusConflict, "import_pending", "A save import is pending for this character; finish or cancel it first")
+		return
+	}
+
+	limiterKey := strconv.FormatUint(uint64(userID), 10)
+	if !s.exportLimiter.Allow(limiterKey) {
+		s.logger.Warn("Save export rate limit hit", zap.Uint32("userID", userID), zap.Uint32("charID", charID))
+		w.Header().Set("Retry-After", "3600")
+		writeError(w, http.StatusTooManyRequests, "rate_limited", "Too many exports; try again later")
+		return
+	}
+
 	character, err := s.exportSave(ctx, userID, charID)
-	if err != nil {
+	if errors.Is(err, sql.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "not_found", "No such character")
+		return
+	} else if err != nil {
 		s.logger.Error("Failed to export save", zap.Error(err), zap.Uint32("charID", charID))
 		writeError(w, http.StatusInternalServerError, "internal_error", "Internal server error")
 		return
 	}
-	save := ExportData{
+
+	// The stored checksum guards the download too: a corrupted blob should be
+	// caught here, not after everyone has moved it to another server.
+	if !s.erupeConfig.DisableSaveIntegrityCheck {
+		blobs, err := saveBlobsFromMap(character)
+		if err != nil {
+			s.logger.Error("Failed to read savedata for integrity check", zap.Error(err), zap.Uint32("charID", charID))
+			writeError(w, http.StatusInternalServerError, "internal_error", "Internal server error")
+			return
+		}
+		if !savedataHashMatches(blobs.Savedata, state.SavedataHash) {
+			s.logger.Error("Refusing to export save failing its integrity check",
+				zap.Uint32("charID", charID), zap.Uint32("userID", userID))
+			writeError(w, http.StatusConflict, "integrity_check_failed",
+				"The stored save fails its integrity check and cannot be exported")
+			return
+		}
+	}
+
+	name, _ := character["name"].(string)
+	save := SaveExportResponse{
+		Manifest: SaveExportManifest{
+			Format:        saveExportFormat,
+			ExportedAt:    time.Now().UTC().Format(time.RFC3339),
+			ClientMode:    s.erupeConfig.ClientMode,
+			ServerVersion: buildinfo.Version,
+			CharacterID:   charID,
+			Name:          name,
+		},
 		Character: character,
 	}
-	w.Header().Add("Content-Type", "application/json")
+	s.logger.Info("Save exported",
+		zap.Uint32("userID", userID), zap.Uint32("charID", charID),
+		zap.Int("remaining", s.exportLimiter.Remaining(limiterKey)))
+
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="erupe-char-%d.json"`, charID))
+	w.Header().Set("Cache-Control", "no-store")
 	_ = json.NewEncoder(w).Encode(save)
+}
+
+// IssueImportToken handles POST /v2/characters/{id}/import-token: a player
+// issues their own one-time import token for a character they own, so a save
+// exported from another server can be imported without an operator.
+//
+// Replaces any token previously issued for the character. The token is a
+// bearer credential for a single write, but only when combined with a login
+// session of the same account (ImportSave checks both), so it cannot be used
+// by anyone else even if leaked.
+func (s *APIServer) IssueImportToken(w http.ResponseWriter, r *http.Request) {
+	if !s.erupeConfig.SavedataExport.Enabled {
+		writeError(w, http.StatusNotFound, "export_disabled", "Save transfer is disabled on this server")
+		return
+	}
+	s.ensureLimiters()
+
+	ctx := r.Context()
+	userID, ok := UserIDFromContext(ctx)
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "unauthorized", "Invalid or expired token")
+		return
+	}
+
+	var charID uint32
+	if _, err := fmt.Sscanf(mux.Vars(r)["id"], "%d", &charID); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "Invalid character ID")
+		return
+	}
+
+	isNew, err := s.charRepo.IsNew(charID)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "not_found", "No such character")
+		return
+	} else if err != nil {
+		s.logger.Error("Failed to check character state", zap.Error(err), zap.Uint32("charID", charID))
+		writeError(w, http.StatusInternalServerError, "internal_error", "Internal server error")
+		return
+	}
+	if isNew {
+		writeError(w, http.StatusConflict, "character_incomplete", "Finish creating this character first")
+		return
+	}
+
+	if !s.tokenGrantLimiter.Allow(strconv.FormatUint(uint64(userID), 10)) {
+		w.Header().Set("Retry-After", "3600")
+		writeError(w, http.StatusTooManyRequests, "rate_limited", "Too many import tokens; try again later")
+		return
+	}
+
+	tok, expiry := s.newSelfServiceToken(time.Now(), "")
+	if err := s.charRepo.GrantImportToken(ctx, charID, userID, tok, expiry); err != nil {
+		// Ownership failures and missing rows both land here; don't leak which.
+		s.logger.Warn("Failed to grant import token", zap.Error(err), zap.Uint32("charID", charID), zap.Uint32("userID", userID))
+		writeError(w, http.StatusNotFound, "not_found", "No such character")
+		return
+	}
+
+	s.logger.Info("Import token issued",
+		zap.Uint32("userID", userID), zap.Uint32("charID", charID), zap.Time("expires", expiry))
+
+	writeJSON(w, http.StatusCreated, ImportTokenResponse{
+		Token:     tok,
+		ExpiresAt: expiry.UTC().Format(time.RFC3339),
+	})
 }
 
 // ScreenShotGet handles GET /api/ss/bbs/{id}, serving a previously uploaded
@@ -672,7 +864,10 @@ func (s *APIServer) ImportSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Compute savedata hash server-side.
+	// Verify (or compute) the savedata checksum. When the exported row carried
+	// a hash, the blob must match it: a mismatching or undecodable save is
+	// rejected before it ever reaches the character, so an import can no more
+	// smuggle in a corrupt save than a tampered one.
 	if len(blobs.Savedata) > 0 {
 		decompressed, err := nullcomp.Decompress(blobs.Savedata)
 		if err != nil {
@@ -680,6 +875,13 @@ func (s *APIServer) ImportSave(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		h := sha256.Sum256(decompressed)
+		if len(blobs.SavedataHash) > 0 && !bytes.Equal(blobs.SavedataHash, h[:]) {
+			s.logger.Warn("ImportSave: savedata does not match its exported checksum",
+				zap.Uint32("charID", charID), zap.Uint32("userID", userID))
+			writeError(w, http.StatusBadRequest, "integrity_check_failed",
+				"Savedata does not match the checksum recorded at export")
+			return
+		}
 		blobs.SavedataHash = h[:]
 	}
 
@@ -763,6 +965,10 @@ func saveBlobsFromMap(m map[string]interface{}) (SaveBlobs, error) {
 		return b, err
 	}
 	b.Mezfes, err = extractBlob(m, "mezfes")
+	if err != nil {
+		return b, err
+	}
+	b.SavedataHash, err = extractBlob(m, "savedata_hash")
 	if err != nil {
 		return b, err
 	}

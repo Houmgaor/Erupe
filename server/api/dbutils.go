@@ -1,10 +1,13 @@
 package api
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"errors"
 	"erupe-ce/common/token"
+	"erupe-ce/server/channelserver/compression/nullcomp"
 	"fmt"
 	"time"
 
@@ -36,6 +39,31 @@ func (s *APIServer) userIDFromToken(ctx context.Context, tkn string) (uint32, er
 		return 0, err
 	}
 	return userID, nil
+}
+
+// newSelfServiceToken returns a one-time import token and the instant it
+// expires. Long enough not to be guessable, short enough that a leaked token
+// is worthless. tok overrides the random source (tests only).
+func (s *APIServer) newSelfServiceToken(now time.Time, tok string) (string, time.Time) {
+	if tok == "" {
+		tok = token.Generate(32)
+	}
+	return tok, now.Add(time.Duration(s.erupeConfig.SavedataExport.TokenTTL) * time.Second)
+}
+
+// savedataHashMatches decompresses the compressed save blob and reports
+// whether its SHA-256 equals storedHash. A nil storedHash (legacy save) or an
+// empty blob counts as a match: there is nothing to verify.
+func savedataHashMatches(compressed, storedHash []byte) bool {
+	if storedHash == nil || len(compressed) == 0 {
+		return true
+	}
+	raw, err := nullcomp.Decompress(compressed)
+	if err != nil {
+		return false
+	}
+	sum := sha256.Sum256(raw)
+	return bytes.Equal(sum[:], storedHash)
 }
 
 func (s *APIServer) createCharacter(ctx context.Context, userID uint32) (Character, error) {
