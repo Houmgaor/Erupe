@@ -156,7 +156,7 @@ func (s *Session) handlePSSGN(bf *byteframe.ByteFrame) {
 
 func (s *Session) handlePSNLink(bf *byteframe.ByteFrame) {
 	_ = bf.ReadNullTerminatedBytes() // Client ID
-	credStr := stringsupport.SJISToUTF8Lossy(bf.ReadNullTerminatedBytes())
+	credStr := stringsupport.CP932ToUTF8Lossy(bf.ReadNullTerminatedBytes())
 	credentials := strings.Split(credStr, "\n")
 	tok := string(bf.ReadNullTerminatedBytes())
 	uid, resp := s.server.validateLogin(credentials[0], credentials[1])
@@ -196,8 +196,8 @@ func (s *Session) handlePSNLink(bf *byteframe.ByteFrame) {
 }
 
 func (s *Session) handleDSGN(bf *byteframe.ByteFrame) {
-	user := stringsupport.SJISToUTF8Lossy(bf.ReadNullTerminatedBytes())
-	pass := stringsupport.SJISToUTF8Lossy(bf.ReadNullTerminatedBytes())
+	user := stringsupport.CP932ToUTF8Lossy(bf.ReadNullTerminatedBytes())
+	pass := stringsupport.CP932ToUTF8Lossy(bf.ReadNullTerminatedBytes())
 	_ = string(bf.ReadNullTerminatedBytes()) // Unk
 	s.authenticate(user, pass)
 }

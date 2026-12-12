@@ -159,7 +159,7 @@ func TestParseSmallEnumerateHouse(t *testing.T) {
 		bf.WriteUint32(42)  // CharID
 		bf.WriteUint8(1)    // Method
 		bf.WriteUint16(200) // Unk
-		// The name is SJIS null-terminated bytes. Use ASCII-compatible bytes.
+		// The name is CP932 null-terminated bytes. Use ASCII-compatible bytes.
 		nameBytes := []byte("Test\x00")
 		bf.WriteUint8(uint8(len(nameBytes))) // lenName > 0
 		bf.WriteBytes(nameBytes)             // null-terminated name

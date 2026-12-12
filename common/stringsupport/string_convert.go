@@ -12,25 +12,26 @@ import (
 	"golang.org/x/text/transform"
 )
 
-// UTF8ToSJIS encodes a UTF-8 string to the Japanese encoding the game client
-// expects. Despite the name, that encoding is CP932 (Windows-31J): the
-// japanese.ShiftJIS codec from x/text is CP932 with an older name, which is
-// what the client needs for extension characters such as ① (0x8740), ⅰ (0xEEEF)
-// or 髙 (0xEEE0) that plain Shift-JIS cannot encode.
+// UTF8ToCP932 encodes a UTF-8 string to the encoding the game client expects
+// (CP932, also known as Windows-31J or Code Page 932).
+//
+// The japanese.ShiftJIS codec from x/text is CP932 under an older name, which
+// is what MHF needs: extension characters such as ① (0x8740), ⅰ (0xEEEF) or 髙
+// (0xEEE0) have no plain CP932 code point.
 //
 // Characters CP932 cannot represent are first transliterated to ASCII where
 // possible (é→e, œ→oe, «→"), and any remaining unrepresentable runes are
 // dropped. This keeps non-Japanese server text readable instead of losing
 // accented letters.
-func UTF8ToSJIS(x string) []byte {
+func UTF8ToCP932(x string) []byte {
 	e := japanese.ShiftJIS.NewEncoder()
 	xt, _, err := transform.String(e, x)
 	if err == nil {
 		return []byte(xt)
 	}
 
-	// At least one rune is not representable in Shift-JIS. Keep the runes that
-	// are, fold the common Latin ones to ASCII, and drop the rest (see PR #116)
+	// At least one rune is not representable in CP932. Keep the runes that are,
+	// fold the common Latin ones to ASCII, and drop the rest (see PR #116)
 	// instead of crashing the server.
 	var folded strings.Builder
 	folded.Grow(len(x))
@@ -48,39 +49,39 @@ func UTF8ToSJIS(x string) []byte {
 	return []byte(xt)
 }
 
-// SJISToUTF8 decodes Shift-JIS bytes to a UTF-8 string.
-func SJISToUTF8(b []byte) (string, error) {
+// CP932ToUTF8 decodes CP932 bytes to a UTF-8 string.
+func CP932ToUTF8(b []byte) (string, error) {
 	d := japanese.ShiftJIS.NewDecoder()
 	result, err := io.ReadAll(transform.NewReader(bytes.NewReader(b), d))
 	if err != nil {
-		return "", fmt.Errorf("ShiftJIS decode: %w", err)
+		return "", fmt.Errorf("CP932 decode: %w", err)
 	}
 	return string(result), nil
 }
 
-// SJISToUTF8Lossy decodes Shift-JIS bytes to a UTF-8 string, logging
-// any decoding error at debug level instead of returning it.
-func SJISToUTF8Lossy(b []byte) string {
-	s, err := SJISToUTF8(b)
+// CP932ToUTF8Lossy decodes CP932 bytes to a UTF-8 string, logging any decoding
+// error at debug level instead of returning it.
+func CP932ToUTF8Lossy(b []byte) string {
+	s, err := CP932ToUTF8(b)
 	if err != nil {
-		slog.Debug("SJIS decode failed", "error", err, "raw_len", len(b))
+		slog.Debug("CP932 decode failed", "error", err, "raw_len", len(b))
 	}
 	return s
 }
 
 // ToNGWord converts a UTF-8 string into a slice of uint16 values in the
-// Shift-JIS byte-swapped format used by the MHF NG-word (chat filter) system.
+// CP932 byte-swapped format used by the MHF NG-word (chat filter) system.
 func ToNGWord(x string) []uint16 {
 	var w []uint16
 	for _, r := range x {
 		if r > 0xFF {
-			t := UTF8ToSJIS(string(r))
+			t := UTF8ToCP932(string(r))
 			if len(t) > 1 {
 				w = append(w, uint16(t[1])<<8|uint16(t[0]))
 			} else if len(t) == 1 {
 				w = append(w, uint16(t[0]))
 			}
-			// Skip runes that produced no SJIS output (unsupported characters)
+			// Skip runes that produced no CP932 output (unsupported characters)
 		} else {
 			w = append(w, uint16(r))
 		}
@@ -89,10 +90,10 @@ func ToNGWord(x string) []uint16 {
 }
 
 // PaddedString returns a fixed-width null-terminated byte slice of the given
-// size. If t is true the string is first encoded to Shift-JIS.
+// size. If t is true the string is first encoded to CP932.
 func PaddedString(x string, size uint, t bool) []byte {
 	if t {
-		x = string(UTF8ToSJIS(x))
+		x = string(UTF8ToCP932(x))
 	}
 	out := make([]byte, size)
 	copy(out, x)

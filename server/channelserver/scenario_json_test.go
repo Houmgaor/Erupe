@@ -17,7 +17,7 @@ func buildTestSubheaderChunk(t *testing.T, strings []string, metaSize int) []byt
 	t.Helper()
 	var strBuf bytes.Buffer
 	for _, s := range strings {
-		sjis, err := scenarioEncodeShiftJIS(s)
+		sjis, err := scenarioEncodeCP932(s)
 		if err != nil {
 			t.Fatalf("encode %q: %v", s, err)
 		}
@@ -48,7 +48,7 @@ func buildTestInlineChunk(t *testing.T, strings []string) []byte {
 	var buf bytes.Buffer
 	for i, s := range strings {
 		buf.WriteByte(byte(i + 1)) // 1-based index
-		sjis, err := scenarioEncodeShiftJIS(s)
+		sjis, err := scenarioEncodeCP932(s)
 		if err != nil {
 			t.Fatalf("encode %q: %v", s, err)
 		}

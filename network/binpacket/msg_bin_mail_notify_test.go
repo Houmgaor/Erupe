@@ -187,8 +187,8 @@ func TestMsgBinMailNotify_BuildStructure(t *testing.T) {
 		t.Errorf("Unk byte = 0x%X, want 0x01", data[0])
 	}
 
-	// The rest (21 bytes) should contain the sender name (SJIS encoded) and padding
-	// We can't verify exact content without knowing SJIS encoding details,
+	// The rest (21 bytes) should contain the sender name (CP932 encoded) and padding
+	// We can't verify exact content without knowing CP932 encoding details,
 	// but we can verify length
 	paddedPortion := data[1:]
 	if len(paddedPortion) != 21 {

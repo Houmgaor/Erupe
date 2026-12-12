@@ -436,7 +436,7 @@ type EntranceServerInfo struct {
 	Type        uint8  // Server type. 0=?, 1=open, 2=cities, 3=newbie, 4=bar
 	Season      uint8  // Server activity. 0 = green, 1 = orange, 2 = blue
 	Recommended uint8  // Something to do with server recommendation on 0, 3, and 5.
-	Name        string // Server name, 66 byte null terminated Shift-JIS(JP) or Big5(TW).
+	Name        string // Server name, 66 bytes, null terminated, encoded as CP932 (see stringsupport.UTF8ToCP932).
 	Description string // Server description
 	// 4096(PC, PS3/PS4)?, 8258(PC, PS3/PS4)?, 8192 == nothing?
 	// THIS ONLY EXISTS IF Binary8Header.type == "SV2", NOT "SVR"!

@@ -27,7 +27,7 @@ func (m *MsgMhfCreateJoint) Parse(bf *byteframe.ByteFrame, ctx *clientctx.Client
 	m.GuildID = bf.ReadUint32()
 	bf.ReadUint16() // Zeroed
 	bf.ReadUint16() // Name length
-	m.Name = stringsupport.SJISToUTF8Lossy(bf.ReadNullTerminatedBytes())
+	m.Name = stringsupport.CP932ToUTF8Lossy(bf.ReadNullTerminatedBytes())
 	return nil
 }
 

@@ -113,7 +113,7 @@ func handleMsgMhfSavedata(s *Session, p mhfpacket.MHFPacket) {
 	}
 
 	// Force name to match session to prevent corruption detection false positives
-	// This handles SJIS/UTF-8 encoding differences and ensures saves succeed across all game versions
+	// This handles CP932/UTF-8 encoding differences and ensures saves succeed across all game versions
 	if characterSaveData.Name != s.Name && !characterSaveData.IsNewCharacter {
 		s.logger.Info("Correcting name mismatch in savedata", zap.String("savedata_name", characterSaveData.Name), zap.String("session_name", s.Name))
 		characterSaveData.Name = s.Name
@@ -233,7 +233,7 @@ func handleMsgMhfLoaddata(s *Session, p mhfpacket.MHFPacket) {
 	_, _ = bf.Seek(88, io.SeekStart)
 	name := bf.ReadNullTerminatedBytes()
 	s.server.userBinary.Set(s.charID, 1, append(name, []byte{0x00}...))
-	s.Name = stringsupport.SJISToUTF8Lossy(name)
+	s.Name = stringsupport.CP932ToUTF8Lossy(name)
 }
 
 func handleMsgMhfSaveScenarioData(s *Session, p mhfpacket.MHFPacket) {

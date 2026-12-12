@@ -125,7 +125,7 @@ As an alternative to opaque `.bin` files, Erupe supports human-readable `.json` 
 | Scenario | `game-data/scenarios/<name>.json` | `docs/scenario-format.md` |
 | Hunting Road | `game-data/rengoku_data.json` | Erupe wiki |
 
-JSON quests and scenarios use UTF-8 text (converted to Shift-JIS on the wire), making them diff-friendly and editable without binary tools.
+JSON quests and scenarios use UTF-8 text (converted to CP932 on the wire), making them diff-friendly and editable without binary tools.
 
 ## Client Setup
 

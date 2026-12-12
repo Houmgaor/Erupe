@@ -32,7 +32,7 @@ func (m *MsgMhfOperateWarehouse) Parse(bf *byteframe.ByteFrame, ctx *clientctx.C
 	lenName := bf.ReadUint8()
 	bf.ReadUint16() // Zeroed
 	if lenName > 0 {
-		m.Name = stringsupport.SJISToUTF8Lossy(bf.ReadNullTerminatedBytes())
+		m.Name = stringsupport.CP932ToUTF8Lossy(bf.ReadNullTerminatedBytes())
 	}
 	return nil
 }
