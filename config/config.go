@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"time"
 
 	"github.com/spf13/viper"
 )
@@ -96,6 +97,7 @@ type Config struct {
 	EarthID                   int32
 	EarthMonsters             []int32
 	SaveDumps                 SaveDumpOptions
+	SavedataBackups           SavedataBackupsOptions
 	Screenshots               ScreenshotsOptions
 	Capture                   CaptureOptions
 
@@ -247,6 +249,50 @@ type SessionActionsOptions struct {
 // outside the host.
 type PrometheusOptions struct {
 	Enabled bool
+}
+
+// SavedataBackupsOptions controls the durable per-character snapshots read and
+// restored by the operator API (#77). They are separate from SaveDumps (a
+// debugging aid written to disk) and from the three fixed recovery slots in
+// savedata_backups, which exist for automatic corruption recovery.
+//
+// Interval is real time, not game-world clock: the Worldclock jumps with events
+// and server-side time changes, so a "30 worldclock minutes" interval would be
+// a few minutes one day and several hours the next.
+type SavedataBackupsOptions struct {
+	Enabled bool // Take snapshots at all
+	// Interval between two snapshots, in Go duration form (default "3h").
+	// A snapshot is only taken when the save actually changed, so this is a
+	// floor on frequency, not a schedule.
+	Interval string
+	// MaxPerChar keeps the newest N snapshots (default 20). 0 keeps all.
+	MaxPerChar int
+	// MaxAgeDays drops snapshots older than this (default 30). 0 keeps all.
+	// The newest snapshot is kept regardless, so a long-absent character
+	// still has one copy to fall back on.
+	MaxAgeDays int
+}
+
+// IntervalDuration parses Interval, falling back to 3 hours when it is empty
+// or malformed. The server logs the fallback once at startup rather than
+// failing: losing snapshots is bad, refusing to start over a typo is worse.
+func (o SavedataBackupsOptions) IntervalDuration() time.Duration {
+	if o.Interval == "" {
+		return 3 * time.Hour
+	}
+	d, err := time.ParseDuration(o.Interval)
+	if err != nil || d < 0 {
+		return 3 * time.Hour
+	}
+	return d
+}
+
+// MaxAgeDuration converts MaxAgeDays to a duration, 0 meaning no limit.
+func (o SavedataBackupsOptions) MaxAgeDuration() time.Duration {
+	if o.MaxAgeDays <= 0 {
+		return 0
+	}
+	return time.Duration(o.MaxAgeDays) * 24 * time.Hour
 }
 
 type SavedataExportOptions struct {
@@ -544,6 +590,16 @@ func registerDefaults(v *viper.Viper) {
 	v.SetDefault("SaveDumps", SaveDumpOptions{
 		Enabled:   true,
 		OutputDir: "save-backups",
+	})
+
+	// SavedataBackups: on by default, because a server that silently keeps no
+	// history is the situation this option exists to fix. Bounded at 20
+	// snapshots and 30 days per character; see #77.
+	v.SetDefault("SavedataBackups", SavedataBackupsOptions{
+		Enabled:    true,
+		Interval:   "3h",
+		MaxPerChar: 20,
+		MaxAgeDays: 30,
 	})
 
 	// SavedataExport: off by default, operators opt in.

@@ -78,6 +78,7 @@ type Server struct {
 	mercenaryRepo      MercenaryRepo
 	tournamentRepo     TournamentRepo
 	caravanRepo        CaravanRepo
+	snapshotRepo       SavedataSnapshotRepo
 	mailService        *MailService
 	guildService       *GuildService
 	achievementService *AchievementService
@@ -174,6 +175,7 @@ func NewServer(config *Config) *Server {
 	s.mercenaryRepo = NewMercenaryRepository(config.DB)
 	s.tournamentRepo = NewTournamentRepository(config.DB)
 	s.caravanRepo = NewCaravanRepository(config.DB)
+	s.snapshotRepo = NewSavedataSnapshotRepository(config.DB)
 
 	// The language sources let server-written mail be resolved for its
 	// recipient: userRepo holds their choice, s is the server fallback.

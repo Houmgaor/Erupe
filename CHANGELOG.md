@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Durable per-character savedata snapshots (#77): `savedata_snapshots` keeps complete timestamped copies (compressed save and its checksum, the character fields the save writes, and the house columns), taken on a save that changed the data once `SavedataBackups.Interval` has passed — real time, not the game-world clock, which jumps with events. Retention keeps the newest `MaxPerChar` and drops anything past `MaxAgeDays`; the newest is always kept. Browsable, downloadable and restorable with `GET|POST /v2/admin/characters/{id}/snapshots*` and `erupe-cli snapshots`, with `admin:users` scope and audit. A restore captures the state it replaces first, so it is reversible, and is refused while the character is logged in (its client would overwrite it). No file-injection path: a hand-written `.bin` needs the right nullcomp compression and hash, which is how characters get lost.
+
 ## [9.8.0] - 2026-12-12
 
 ### Added

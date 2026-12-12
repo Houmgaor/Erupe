@@ -78,6 +78,10 @@ Commands:
   event start <festa|diva|vs|mezfes>         Start an event
   event stop <festa|diva|vs|mezfes>          Stop an event
 
+  snapshots list <charID>                   List a character's save snapshots
+  snapshots get <charID> <id> [-o FILE]     Download one (compressed blob)
+  snapshots restore <charID> <id> --yes     Put a snapshot back (player logged out)
+
   kick <charID> [--reason TEXT]             Disconnect a player (not a ban)
   reload-stage [--channel PORT] <stageId>    Re-send the stage to everyone in it
   course <userID> --name HL [--off]          Toggle a subscription course
@@ -149,6 +153,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdEvent(args[1:], stdout, stderr)
 	case "shop":
 		return cmdShop(args[1:], stdout, stderr)
+	case "snapshots":
+		return cmdSnapshots(args[1:], stdout, stderr)
 	case "mail":
 		return cmdMail(args[1:], stdout, stderr)
 	case "lang":
