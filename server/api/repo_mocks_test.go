@@ -188,16 +188,20 @@ type mockAPIAdminRepo struct {
 	eventQuests []EventQuestRow
 	passwords   map[uint32]string
 	failWith    error // when set, every call returns this error
+
+	systemMails   []systemMailRecord
+	charLanguages map[uint32]string
 }
 
 func newMockAdminRepo() *mockAPIAdminRepo {
 	return &mockAPIAdminRepo{
-		users:       map[uint32]*AdminUserRow{},
-		distItems:   map[int][]DistributionItemRow{},
-		passwords:   map[uint32]string{},
-		shops:       []mockShopRow{},
-		eventQuests: []EventQuestRow{},
-		nextID:      1,
+		users:         map[uint32]*AdminUserRow{},
+		distItems:     map[int][]DistributionItemRow{},
+		passwords:     map[uint32]string{},
+		shops:         []mockShopRow{},
+		eventQuests:   []EventQuestRow{},
+		charLanguages: map[uint32]string{},
+		nextID:        1,
 	}
 }
 
@@ -257,6 +261,18 @@ func (m *mockAPIAdminRepo) SetRights(_ context.Context, userID uint32, rights ui
 		return sql.ErrNoRows
 	}
 	u.Rights = rights
+	return nil
+}
+
+func (m *mockAPIAdminRepo) SetLanguage(_ context.Context, userID uint32, lang string) error {
+	if m.failWith != nil {
+		return m.failWith
+	}
+	u, ok := m.users[userID]
+	if !ok {
+		return errNotFound
+	}
+	u.Language = &lang
 	return nil
 }
 
@@ -387,6 +403,12 @@ func (m *mockAPIAdminRepo) DeleteEvents(_ context.Context, eventType string) (in
 	return n, nil
 }
 
+// systemMailRecord is one mail the admin API queued.
+type systemMailRecord struct {
+	charID        uint32
+	subject, body string
+}
+
 // --- shop and event-quest rows (content editing) ---
 
 // mockShopRow keeps the tab next to the row, which the real table does too
@@ -511,4 +533,36 @@ func (m *mockAPIAdminRepo) ResetEventQuestStartTimes(_ context.Context, start ti
 		m.eventQuests[i].StartTime = &s
 	}
 	return int64(len(m.eventQuests)), nil
+}
+
+// --- system mail ---
+
+func (m *mockAPIAdminRepo) SendSystemMail(_ context.Context, charID uint32, subject, body string) error {
+	if m.failWith != nil {
+		return m.failWith
+	}
+	m.systemMails = append(m.systemMails, systemMailRecord{charID: charID, subject: subject, body: body})
+	return nil
+}
+
+func (m *mockAPIAdminRepo) GetLanguageForChar(_ context.Context, charID uint32) (string, error) {
+	if m.failWith != nil {
+		return "", m.failWith
+	}
+	lang, ok := m.charLanguages[charID]
+	if !ok {
+		return "", errNotFound
+	}
+	return lang, nil
+}
+
+func (m *mockAPIAdminRepo) ListMailRecipientChars(_ context.Context) ([]mailRecipient, error) {
+	if m.failWith != nil {
+		return nil, m.failWith
+	}
+	out := make([]mailRecipient, 0, len(m.charLanguages))
+	for id := range m.charLanguages {
+		out = append(out, mailRecipient{charID: id, lang: m.charLanguages[id]})
+	}
+	return out, nil
 }

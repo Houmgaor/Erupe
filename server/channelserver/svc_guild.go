@@ -102,7 +102,13 @@ func NewGuildService(gr GuildRepo, ms *MailService, cr CharacterRepo, log *zap.L
 // OperateMember performs a guild member management action (accept/reject/kick).
 // The actor must be the guild leader or a sub-leader. On success, a notification
 // mail is sent (best-effort) and the result is returned for protocol-level notification.
-func (svc *GuildService) OperateMember(actorCharID, targetCharID uint32, action GuildMemberAction) (*OperateMemberResult, error) {
+//
+// lang is the recipient's language for that mail. The caller passes its own
+// session's language, which is the same player in the accept/reject case (the
+// applicant being reviewed is the one operating); when they differ, the mail
+// is still readable, only not in the target's own language. Resolving here
+// rather than at send time keeps the stored text one string.
+func (svc *GuildService) OperateMember(actorCharID, targetCharID uint32, action GuildMemberAction, lang string) (*OperateMemberResult, error) {
 	guild, err := svc.guildRepo.GetByCharID(targetCharID)
 	if err != nil || guild == nil {
 		return nil, fmt.Errorf("guild lookup for char %d: %w", targetCharID, err)
@@ -113,30 +119,36 @@ func (svc *GuildService) OperateMember(actorCharID, targetCharID uint32, action 
 		return nil, ErrUnauthorized
 	}
 
+	// The subjects and bodies come from systemMailTexts, already resolved for
+	// the recipient: the mail service sends them for their session, so the
+	// text must not carry a language map by the time it is stored.
 	var mail Mail
 	switch action {
 	case GuildMemberActionAccept:
 		err = svc.guildRepo.AcceptApplication(guild.ID, targetCharID)
+		subject, body := guildMailTexts("accepted", guild.Name, lang)
 		mail = Mail{
 			RecipientID:     targetCharID,
-			Subject:         "Accepted!",
-			Body:            fmt.Sprintf("Your application to join 「%s」 was accepted.", guild.Name),
+			Subject:         subject,
+			Body:            body,
 			IsSystemMessage: true,
 		}
 	case GuildMemberActionReject:
 		err = svc.guildRepo.RejectApplication(guild.ID, targetCharID)
+		subject, body := guildMailTexts("rejected", guild.Name, lang)
 		mail = Mail{
 			RecipientID:     targetCharID,
-			Subject:         "Rejected",
-			Body:            fmt.Sprintf("Your application to join 「%s」 was rejected.", guild.Name),
+			Subject:         subject,
+			Body:            body,
 			IsSystemMessage: true,
 		}
 	case GuildMemberActionKick:
 		err = svc.guildRepo.RemoveCharacter(targetCharID)
+		subject, body := guildMailTexts("kicked", guild.Name, lang)
 		mail = Mail{
 			RecipientID:     targetCharID,
-			Subject:         "Kicked",
-			Body:            fmt.Sprintf("You were kicked from 「%s」.", guild.Name),
+			Subject:         subject,
+			Body:            body,
 			IsSystemMessage: true,
 		}
 	default:
@@ -254,9 +266,9 @@ func (svc *GuildService) Leave(charID, guildID uint32, isApplicant bool, guildNa
 		}
 	}
 
-	// Best-effort withdrawal notification
-	if err := svc.mailSvc.SendSystem(charID, "Withdrawal",
-		fmt.Sprintf("You have withdrawn from 「%s」.", guildName)); err != nil {
+	// Best-effort withdrawal notification, in the player's language.
+	subject, body := guildMailTexts("withdrawal", guildName, svc.mailSvc.LangOf(charID))
+	if err := svc.mailSvc.SendSystem(charID, subject, body); err != nil {
 		svc.logger.Warn("Failed to send guild withdrawal notification", zap.Error(err))
 	}
 

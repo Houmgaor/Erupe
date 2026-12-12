@@ -146,6 +146,26 @@ func (r *UserRepository) SetTimer(userID uint32, value bool) error {
 	return err
 }
 
+// GetLanguageForChar returns the preferred language of the user owning a
+// character, which is how anything that starts from a character ID (server
+// mail, for one) reaches the preference. A character with no user row yields
+// an empty string, like GetLanguage on a user who never chose one.
+func (r *UserRepository) GetLanguageForChar(charID uint32) (string, error) {
+	var lang sql.NullString
+	err := r.db.QueryRow(`SELECT u.language FROM users u
+		JOIN characters c ON c.user_id = u.id WHERE c.id=$1`, charID).Scan(&lang)
+	if err == sql.ErrNoRows {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if !lang.Valid {
+		return "", nil
+	}
+	return lang.String, nil
+}
+
 // GetLanguage returns the user's preferred language code. An empty string
 // means "no preference set" (caller should fall back to the server default).
 func (r *UserRepository) GetLanguage(userID uint32) (string, error) {

@@ -14,6 +14,11 @@ type MailService struct {
 	mailRepo  MailRepo
 	guildRepo GuildRepo
 	logger    *zap.Logger
+	// userRepo resolves the recipient's language for server-written mail. It
+	// may be nil in tests that send no localized mail, in which case the
+	// service falls back to the server language.
+	userRepo UserRepo
+	server   *Server
 }
 
 // NewMailService creates a new MailService.
@@ -23,6 +28,37 @@ func NewMailService(mr MailRepo, gr GuildRepo, log *zap.Logger) *MailService {
 		guildRepo: gr,
 		logger:    log,
 	}
+}
+
+// WithLanguageSources gives the service what it needs to resolve a
+// recipient's language: the user repository (for the stored preference) and
+// the running server (for the server-wide fallback). Both are optional;
+// without them server-written mail is sent in the server language.
+func (svc *MailService) WithLanguageSources(ur UserRepo, srv *Server) *MailService {
+	svc.userRepo = ur
+	svc.server = srv
+	return svc
+}
+
+// LangOf returns the language a player reads mail in: their stored choice,
+// then the server default. A nil user repository, or a player who never chose
+// one, yields the server language.
+func (svc *MailService) LangOf(charID uint32) string {
+	if svc.userRepo == nil {
+		return svc.serverLang()
+	}
+	lang, err := svc.userRepo.GetLanguageForChar(charID)
+	if err != nil || lang == "" {
+		return svc.serverLang()
+	}
+	return lang
+}
+
+func (svc *MailService) serverLang() string {
+	if svc.server == nil {
+		return ""
+	}
+	return svc.server.erupeConfig.Language
 }
 
 // Send sends a player-to-player mail with an optional item attachment.

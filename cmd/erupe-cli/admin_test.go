@@ -59,6 +59,13 @@ func adminAPIServer(t *testing.T) (*httptest.Server, *[]recordedCall) {
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{"id": 3})
 		case r.URL.Path == "/v2/admin/distributions" && r.Method == http.MethodGet:
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{"distributions": []interface{}{}})
+		case r.URL.Path == "/v2/admin/mail":
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"sent": 3, "languages": map[string]int{"en": 2, "jp": 1},
+			})
+		case strings.HasPrefix(r.URL.Path, "/v2/admin/users/") && r.Method == http.MethodPatch:
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"id": 2, "language": "fr"})
 		case r.URL.Path == "/v2/admin/shops/8/1" && r.Method == http.MethodGet:
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{
 				"shopType": 8, "shopID": 1, "maxItemRows": 256, "truncated": false,
@@ -404,5 +411,88 @@ func TestCLIEventQuestSetNeedsChange(t *testing.T) {
 	}
 	if code, _, _ := runCLI(t, srv, "eventquest", "set", "--active", "3"); code != 2 {
 		t.Errorf("no --id: %d, want 2", code)
+	}
+}
+
+func TestCLIMail(t *testing.T) {
+	srv, calls := adminAPIServer(t)
+	code, out, e := runCLI(t, srv, "mail", "--to", "10,11",
+		"--subject", `{"en":"Maintenance","jp":"メンテ"}`, "--body", "Back soon")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, e)
+	}
+	if !strings.Contains(out, "3 character(s)") || !strings.Contains(out, "jp=1") {
+		t.Errorf("out = %q", out)
+	}
+	call := (*calls)[0]
+	if call.Method != http.MethodPost || call.Path != "/v2/admin/mail" {
+		t.Fatalf("call = %+v", call)
+	}
+	ids, ok := call.Body["recipients"].([]interface{})
+	if !ok || len(ids) != 2 {
+		t.Errorf("recipients = %v", call.Body["recipients"])
+	}
+	if subj, ok := call.Body["subject"].(map[string]interface{}); !ok || subj["jp"] != "メンテ" {
+		t.Errorf("subject not sent as a map: %v", call.Body["subject"])
+	}
+	if call.Body["body"] != "Back soon" {
+		t.Errorf("plain body = %v", call.Body["body"])
+	}
+}
+
+func TestCLIMailShapes(t *testing.T) {
+	srv, calls := adminAPIServer(t)
+	if code, _, e := runCLI(t, srv, "mail", "--all", "--subject", "Hi"); code != 0 {
+		t.Fatalf("all: %d %s", code, e)
+	}
+	if (*calls)[0].Body["all"] != true {
+		t.Errorf("all body = %v", (*calls)[0].Body)
+	}
+	if code, _, e := runCLI(t, srv, "mail", "--user", "7", "--subject", "Hi"); code != 0 {
+		t.Fatalf("user: %d %s", code, e)
+	}
+	if (*calls)[1].Body["userId"] != float64(7) {
+		t.Errorf("user body = %v", (*calls)[1].Body)
+	}
+
+	// Refusals happen before any call.
+	for _, args := range [][]string{
+		{"mail", "--subject", "Hi"},                 // no recipient
+		{"mail", "--to", "1", "--subject", ""},      // no subject
+		{"mail", "--to", "x", "--subject", "Hi"},    // bad ids
+		{"mail", "--to", "1", "--subject", "{bad}"}, // bad map
+	} {
+		if code, _, _ := runCLI(t, srv, args...); code != 2 {
+			t.Errorf("%v: exit %d, want 2", args, code)
+		}
+	}
+}
+
+func TestCLILang(t *testing.T) {
+	srv, calls := adminAPIServer(t)
+	code, out, e := runCLI(t, srv, "lang", "2", "fr")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, e)
+	}
+	if !strings.Contains(out, "fr") {
+		t.Errorf("out = %q", out)
+	}
+	call := (*calls)[0]
+	if call.Method != http.MethodPatch || call.Path != "/v2/admin/users/2" || call.Body["language"] != "fr" {
+		t.Errorf("call = %+v", call)
+	}
+
+	if code, _, e := runCLI(t, srv, "lang", "2", "--clear"); code != 0 {
+		t.Fatalf("clear: %d %s", code, e)
+	}
+	if (*calls)[1].Body["language"] != "" {
+		t.Errorf("clear body = %v", (*calls)[1].Body)
+	}
+
+	if code, _, _ := runCLI(t, srv, "lang", "abc", "fr"); code != 2 {
+		t.Errorf("bad id: exit %d", code)
+	}
+	if code, _, _ := runCLI(t, srv, "lang", "2"); code != 2 {
+		t.Errorf("missing language: exit %d", code)
 	}
 }

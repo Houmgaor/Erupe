@@ -686,6 +686,9 @@ func (m *mockUserRepoForItems) GetByIDAndUsername(_ uint32) (uint32, string, err
 }
 func (m *mockUserRepoForItems) BanUser(_ uint32, _ *time.Time) error { return nil }
 func (m *mockUserRepoForItems) GetLanguage(_ uint32) (string, error) { return "", nil }
+func (m *mockUserRepoForItems) GetLanguageForChar(_ uint32) (string, error) {
+	return "", nil
+}
 func (m *mockUserRepoForItems) SetLanguage(_ uint32, _ string) error { return nil }
 
 // --- mockStampRepoForItems ---
@@ -980,7 +983,10 @@ type mockUserRepoGacha struct {
 func (m *mockUserRepoGacha) GetGachaPoints(_ uint32) (uint32, uint32, uint32, error) {
 	return m.gachaFP, m.gachaGP, m.gachaGT, nil
 }
-func (m *mockUserRepoGacha) GetTrialCoins(_ uint32) (uint16, error)    { return m.trialCoins, nil }
+func (m *mockUserRepoGacha) GetTrialCoins(_ uint32) (uint16, error) { return m.trialCoins, nil }
+func (m *mockUserRepoGacha) GetLanguageForChar(_ uint32) (string, error) {
+	return "", nil
+}
 func (m *mockUserRepoGacha) DeductTrialCoins(_ uint32, _ uint32) error { return m.deductTrialErr }
 func (m *mockUserRepoGacha) DeductPremiumCoins(_ uint32, _ uint32) error {
 	return m.deductPremiumErr
