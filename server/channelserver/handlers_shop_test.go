@@ -38,7 +38,7 @@ func TestHandleMsgMhfEnumerateShop_Case1_GachaList(t *testing.T) {
 
 	gachaRepo := &mockGachaRepo{
 		gachas: []Gacha{
-			{ID: 1, Name: "TestGacha", MinGR: 0, MinHR: 0, GachaType: 1},
+			{ID: 1, Name: NewLocalizedPlain("TestGacha"), MinGR: 0, MinHR: 0, GachaType: 1},
 		},
 	}
 	server.gachaRepo = gachaRepo
@@ -96,7 +96,7 @@ func TestHandleMsgMhfEnumerateShop_Case2_GachaDetail(t *testing.T) {
 		shopType: 1, // non-box
 		allEntries: []GachaEntry{
 			{ID: 10, EntryType: 1, ItemType: 1, ItemNumber: 100, ItemQuantity: 5,
-				Weight: 50, Rarity: 2, Rolls: 1, FrontierPoints: 10, DailyLimit: 3, Name: "Item1"},
+				Weight: 50, Rarity: 2, Rolls: 1, FrontierPoints: 10, DailyLimit: 3, Name: NewLocalizedPlain("Item1")},
 		},
 		entryItems: map[uint32][]GachaItem{
 			10: {{ItemType: 1, ItemID: 500, Quantity: 1}},

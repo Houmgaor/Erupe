@@ -82,7 +82,7 @@ func handleMsgMhfReadMail(s *Session, p mhfpacket.MHFPacket) {
 		s.logger.Error("Failed to mark mail as read", zap.Error(err))
 	}
 	bf := byteframe.NewByteFrame()
-	body := stringsupport.UTF8ToSJIS(mail.Body)
+	body := stringsupport.UTF8ToCP932(mail.Body)
 	bf.WriteNullTerminatedBytes(body)
 	doAckBufSucceed(s, pkt.AckHandle, bf.Data())
 }

@@ -125,7 +125,7 @@ As an alternative to opaque `.bin` files, Erupe supports human-readable `.json` 
 | Scenario | `game-data/scenarios/<name>.json` | `docs/scenario-format.md` |
 | Hunting Road | `game-data/rengoku_data.json` | Erupe wiki |
 
-JSON quests and scenarios use UTF-8 text (converted to Shift-JIS on the wire), making them diff-friendly and editable without binary tools.
+JSON quests and scenarios use UTF-8 text (converted to CP932 on the wire), making them diff-friendly and editable without binary tools.
 
 ## Client Setup
 
@@ -353,7 +353,7 @@ Erupe uses an embedded auto-migrating schema system. Migrations in [server/migra
 
 - **Migrations**: Numbered SQL files (`0001_init.sql`, `0002_*.sql`, ...) tracked in a `schema_version` table
 - **Seed Data**: Demo templates for shops, distributions, events, and gacha in [server/migrations/seed/](./server/migrations/seed/) — applied automatically on fresh databases
-- **Content Files**: Your own shop rows, prize lists, etc. as `game-data/content/<table>/*.json` (same format as the seeds — copy one and edit it), synchronised on startup and on `POST /v2/admin/content/reload`. Optional; see the wiki's [Database Setup](https://github.com/Houmgaor/Erupe/wiki/Database-Setup#content-files)
+- **Content Files**: Your own shop rows, prize lists, etc. as `game-data/content/<table>/*.json` (same format as the seeds — copy one and edit it), synchronised on startup and on `POST /v2/admin/content/reload`. Text columns accept a language map (`{"jp": "…", "fr": "…"}`) as well as a plain string, resolved per player. Optional; see the wiki's [Database Setup](https://github.com/Houmgaor/Erupe/wiki/Database-Setup#content-files)
 
 ## Development
 

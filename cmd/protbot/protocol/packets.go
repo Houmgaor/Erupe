@@ -174,13 +174,13 @@ func BuildCastBinaryPacket(broadcastType, messageType uint8, payload []byte) []b
 //	uint8  unk0 (always 0)
 //	uint8  chatType
 //	uint16 flags (always 0)
-//	uint16 senderNameLen (SJIS bytes + null terminator)
-//	uint16 messageLen (SJIS bytes + null terminator)
-//	null-terminated SJIS message
-//	null-terminated SJIS senderName
+//	uint16 senderNameLen (CP932 bytes + null terminator)
+//	uint16 messageLen (CP932 bytes + null terminator)
+//	null-terminated CP932 message
+//	null-terminated CP932 senderName
 func BuildChatPayload(chatType uint8, message, senderName string) []byte {
-	sjisMsg := stringsupport.UTF8ToSJIS(message)
-	sjisName := stringsupport.UTF8ToSJIS(senderName)
+	sjisMsg := stringsupport.UTF8ToCP932(message)
+	sjisName := stringsupport.UTF8ToCP932(senderName)
 	bf := byteframe.NewByteFrame()
 	bf.WriteUint8(0)                          // Unk0
 	bf.WriteUint8(chatType)                   // Type
@@ -302,6 +302,11 @@ func BuildGetKeepLoginBoostStatusPacket(ackHandle uint32) []byte {
 // BuildGetGachaPointPacket builds a MSG_MHF_GET_GACHA_POINT packet.
 func BuildGetGachaPointPacket(ackHandle uint32) []byte {
 	return BuildSimpleAckPacket(MSG_MHF_GET_GACHA_POINT, ackHandle)
+}
+
+// BuildGetRengokuBinaryPacket builds a MSG_MHF_GET_RENGOKU_BINARY packet.
+func BuildGetRengokuBinaryPacket(ackHandle uint32) []byte {
+	return BuildSimpleAckPacket(MSG_MHF_GET_RENGOKU_BINARY, ackHandle)
 }
 
 // BuildPlayNormalGachaPacket builds a MSG_MHF_PLAY_NORMAL_GACHA packet.

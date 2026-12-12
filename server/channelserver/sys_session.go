@@ -27,6 +27,55 @@ type packet struct {
 	nonBlocking bool
 }
 
+// ackWarnThreshold is the number of unacknowledged requests beyond which a
+// session logs a warning. The client stops reading when its own ACK window
+// fills up, so a growing count means the client is not draining what we send —
+// the same condition that ends in a disconnect.
+const ackWarnThreshold = 20
+
+// Vars, not consts, so tests can shrink the timings.
+var (
+	// sendQueueSize is the per-session outbound queue depth. A crowd walk-in
+	// (every object and client of a busy stage sent at once) exceeds it, so
+	// handlers must never block on it: see QueueSend.
+	sendQueueSize = 20
+	// sendQueueWait bounds how long a critical packet (ACK, chat, mail) waits
+	// for room in a full queue. The queue is full because the client is not
+	// reading; after this long the packet is dropped and the session ends so
+	// the client gets a clean relog instead of a stall.
+	sendQueueWait = 2 * time.Second
+)
+
+// isCriticalPacket reports whether a packet must not be dropped when the
+// send queue is full. These carry protocol handshakes or player-to-player
+// messages: losing one softlocks the client (a missing ACK) or silently loses
+// a chat/mail notification. Everything else (state relays, object adds,
+// position updates) is a snapshot the next packet supersedes, so dropping it
+// under load is how the client stays connected.
+func isCriticalPacket(data []byte) bool {
+	if len(data) < 2 {
+		return false
+	}
+	switch network.PacketID(binary.BigEndian.Uint16(data)) {
+	case network.MSG_SYS_ACK:
+		return true
+	// Chat and mail are wrapped in MsgSysCastedBinary. Only these survive a
+	// full queue: they are one-shot text the client never re-requests.
+	case network.MSG_SYS_CASTED_BINARY:
+		// opcode(2) + charID(4) + broadcastType(1) + messageType(1): the
+		// opcode has no ack handle in front of the payload.
+		const messageTypeOffset = 7
+		if len(data) <= messageTypeOffset {
+			return false
+		}
+		switch data[messageTypeOffset] {
+		case BinaryMessageTypeChat, BinaryMessageTypeMailNotify:
+			return true
+		}
+	}
+	return false
+}
+
 // Session holds state for the channel server connection.
 type Session struct {
 	sync.Mutex
@@ -102,7 +151,7 @@ func NewSession(server *Server, conn net.Conn) *Session {
 		server:           server,
 		rawConn:          conn,
 		cryptConn:        cryptConn,
-		sendPackets:      make(chan packet, 20),
+		sendPackets:      make(chan packet, sendQueueSize),
 		done:             make(chan struct{}),
 		clientContext:    &clientctx.ClientContext{RealClientMode: server.erupeConfig.RealClientMode},
 		lastPacket:       time.Now(),
@@ -183,11 +232,54 @@ func (s *Session) Start() {
 }
 
 // QueueSend queues a packet (raw []byte) to be sent.
+//
+// It never blocks a handler indefinitely. When the queue is full (a crowd
+// walk-in can emit more than sendQueueSize packets in a burst), a relaying
+// packet is dropped at once; a critical packet (ACK, chat, mail) waits up to
+// sendQueueWait, then the session ends. Blocking here used to stall the
+// handler fanning out packets, which filled every other session's queue and
+// ended in `markClosed()`: the player saw "error receiving data"
+// (WSAECONNRESET) and was told to relog.
 func (s *Session) QueueSend(data []byte) {
 	if len(data) >= 2 {
 		s.logMessage(binary.BigEndian.Uint16(data[0:2]), data, "Server", s.Name)
 	}
-	s.sendPackets <- packet{data, true}
+	pkt := packet{data, true}
+	select {
+	case s.sendPackets <- pkt:
+		return
+	default:
+	}
+	// Relayable packets are dropped the instant the queue is full instead of
+	// waiting for room: with the client not draining, a burst (crowd walk-in)
+	// would otherwise make each handler call wait out the timeout in turn.
+	if !isCriticalPacket(data) {
+		s.logger.Warn("Send queue full, dropping packet",
+			zap.Uint32("charID", s.charID),
+			zap.String("name", s.Name),
+			zap.Uint16("opcode", binary.BigEndian.Uint16(data[0:2])),
+		)
+		return
+	}
+	var timeout <-chan time.Time
+	if sendQueueWait > 0 {
+		timer := time.NewTimer(sendQueueWait)
+		defer timer.Stop()
+		timeout = timer.C
+	}
+	select {
+	case s.sendPackets <- pkt:
+	case <-timeout:
+		s.logger.Warn("Client not reading, ending session",
+			zap.Uint32("charID", s.charID),
+			zap.String("name", s.Name),
+			zap.Uint16("opcode", binary.BigEndian.Uint16(data[0:2])),
+			zap.Int("pending_acks", len(s.ackStart)),
+		)
+		s.markClosed()
+	case <-s.done:
+		// Session ended while waiting; sendLoop is gone.
+	}
 }
 
 // QueueSendNonBlocking queues a packet (raw []byte) to be sent, dropping the packet entirely if the queue is full.
@@ -234,13 +326,36 @@ func (s *Session) QueueAck(ackHandle uint32, data []byte) {
 	bf.WriteUint16(uint16(network.MSG_SYS_ACK))
 	bf.WriteUint32(ackHandle)
 	bf.WriteBytes(data)
+	s.watchAckBacklog()
 	s.QueueSend(bf.Data())
+}
+
+// watchAckBacklog warns when too many requests sent to this session are still
+// unacknowledged. The client only reads its socket while its ACK window has
+// room, so a growing backlog is the early warning of the stall that ends in
+// "error receiving data": it shows up in the logs minutes before the drop.
+func (s *Session) watchAckBacklog() {
+	n := len(s.ackStart)
+	if n < ackWarnThreshold || n%ackWarnThreshold != 0 {
+		return
+	}
+	s.logger.Warn("Many unacknowledged requests",
+		zap.Uint32("charID", s.charID),
+		zap.String("name", s.Name),
+		zap.Int("pending_acks", n),
+	)
 }
 
 // markClosed ends the session: recvLoop logs the player out on its next
 // iteration and sendLoop returns.
 func (s *Session) markClosed() {
 	s.closed.Store(true)
+	s.ensureDone()
+}
+
+// ensureDone closes s.done at most once, so sendLoop and any handler waiting
+// in QueueSend return. It does not wear the closed flag on its own.
+func (s *Session) ensureDone() {
 	s.closeOnce.Do(func() {
 		if s.done != nil {
 			close(s.done)
@@ -259,7 +374,13 @@ func (s *Session) sendLoop() {
 		case pkt := <-s.sendPackets:
 			err := s.cryptConn.SendPacket(append(pkt.data, []byte{0x00, 0x10}...))
 			if err != nil {
+				// The connection is gone (client reset it, or markClosed
+				// raced us). Later sends would only repeat the same error, so
+				// end the session: recvLoop logs the player out and the rest
+				// of the queue is discarded.
 				s.logger.Warn("Failed to send packet", zap.Error(err))
+				s.markClosed()
+				return
 			}
 		}
 	}

@@ -37,6 +37,76 @@ var Commands = []*discordgo.ApplicationCommand{
 	},
 }
 
+// AdminCommands are the operator slash commands (#53 phase 4). They are only
+// registered when Discord.AdminAPIKey is set: an operator who never configured
+// them should not see commands that can only answer "not configured".
+var AdminCommands = []*discordgo.ApplicationCommand{
+	{
+		Name:        "status",
+		Description: "Show how many players are online and on how many channels",
+	},
+	{
+		Name:        "players",
+		Description: "List the players currently connected",
+	},
+	{
+		Name:        "ravi-start",
+		Description: "Start the Great Slaying",
+		Options: []*discordgo.ApplicationCommandOption{
+			{
+				Type:        discordgo.ApplicationCommandOptionInteger,
+				Name:        "channel",
+				Description: "Channel port (omit to pick the busiest)",
+			},
+		},
+	},
+	{
+		Name:        "ravi-stop",
+		Description: "Reset the Great Slaying",
+		Options: []*discordgo.ApplicationCommandOption{
+			{
+				Type:        discordgo.ApplicationCommandOptionInteger,
+				Name:        "channel",
+				Description: "Channel port (omit to pick the busiest)",
+			},
+			{
+				Type:        discordgo.ApplicationCommandOptionBoolean,
+				Name:        "force",
+				Description: "Reset even if players are signed up",
+			},
+		},
+	},
+	{
+		Name:        "event-start",
+		Description: "Start an event",
+		Options: []*discordgo.ApplicationCommandOption{
+			eventTypeOption(),
+		},
+	},
+	{
+		Name:        "event-stop",
+		Description: "Stop an event",
+		Options: []*discordgo.ApplicationCommandOption{
+			eventTypeOption(),
+		},
+	},
+}
+
+func eventTypeOption() *discordgo.ApplicationCommandOption {
+	return &discordgo.ApplicationCommandOption{
+		Type:        discordgo.ApplicationCommandOptionString,
+		Name:        "type",
+		Description: "Which event",
+		Required:    true,
+		Choices: []*discordgo.ApplicationCommandOptionChoice{
+			{Name: "festa", Value: "festa"},
+			{Name: "diva", Value: "diva"},
+			{Name: "vs", Value: "vs"},
+			{Name: "mezfes", Value: "mezfes"},
+		},
+	}
+}
+
 // Session abstracts the discordgo.Session methods used by DiscordBot,
 // allowing tests to inject a mock without a live Discord connection.
 type Session interface {
@@ -113,8 +183,14 @@ func (bot *DiscordBot) UserID() string {
 }
 
 // RegisterCommands bulk-overwrites the global slash commands for this bot.
+// The administration commands are included only when Discord.AdminAPIKey is
+// set, so a default server registers exactly what it did before.
 func (bot *DiscordBot) RegisterCommands() error {
-	_, err := bot.Session.ApplicationCommandBulkOverwrite(bot.userID, "", Commands)
+	commands := Commands
+	if bot.config != nil && bot.config.Discord.AdminAPIKey != "" {
+		commands = append(append([]*discordgo.ApplicationCommand{}, Commands...), AdminCommands...)
+	}
+	_, err := bot.Session.ApplicationCommandBulkOverwrite(bot.userID, "", commands)
 	return err
 }
 

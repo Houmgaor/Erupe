@@ -32,9 +32,9 @@ func handleMsgMhfInfoGuild(s *Session, p mhfpacket.MHFPacket) {
 	if err == nil && guild != nil {
 		s.prevGuildID = guild.ID
 
-		guildName := stringsupport.UTF8ToSJIS(guild.Name)
-		guildComment := stringsupport.UTF8ToSJIS(guild.Comment)
-		guildLeaderName := stringsupport.UTF8ToSJIS(guild.LeaderName)
+		guildName := stringsupport.UTF8ToCP932(guild.Name)
+		guildComment := stringsupport.UTF8ToCP932(guild.Comment)
+		guildLeaderName := stringsupport.UTF8ToCP932(guild.LeaderName)
 
 		characterGuildData, err := s.server.guildRepo.GetCharacterMembership(s.charID)
 		characterJoinedAt := guildNotJoinedSentinel
@@ -287,14 +287,14 @@ func handleMsgMhfEnumerateGuild(s *Session, p mhfpacket.MHFPacket) {
 		if err == nil {
 			switch pkt.Type {
 			case mhfpacket.ENUMERATE_GUILD_TYPE_GUILD_NAME:
-				searchName := stringsupport.SJISToUTF8Lossy(pkt.Data2.ReadNullTerminatedBytes())
+				searchName := stringsupport.CP932ToUTF8Lossy(pkt.Data2.ReadNullTerminatedBytes())
 				for _, guild := range tempGuilds {
 					if strings.Contains(guild.Name, searchName) {
 						guilds = append(guilds, guild)
 					}
 				}
 			case mhfpacket.ENUMERATE_GUILD_TYPE_LEADER_NAME:
-				searchName := stringsupport.SJISToUTF8Lossy(pkt.Data2.ReadNullTerminatedBytes())
+				searchName := stringsupport.CP932ToUTF8Lossy(pkt.Data2.ReadNullTerminatedBytes())
 				for _, guild := range tempGuilds {
 					if strings.Contains(guild.LeaderName, searchName) {
 						guilds = append(guilds, guild)
@@ -364,14 +364,14 @@ func handleMsgMhfEnumerateGuild(s *Session, p mhfpacket.MHFPacket) {
 		tempAlliances, err = s.server.guildRepo.ListAlliances()
 		switch pkt.Type {
 		case mhfpacket.ENUMERATE_ALLIANCE_TYPE_ALLIANCE_NAME:
-			searchName := stringsupport.SJISToUTF8Lossy(pkt.Data2.ReadNullTerminatedBytes())
+			searchName := stringsupport.CP932ToUTF8Lossy(pkt.Data2.ReadNullTerminatedBytes())
 			for _, alliance := range tempAlliances {
 				if strings.Contains(alliance.Name, searchName) {
 					alliances = append(alliances, alliance)
 				}
 			}
 		case mhfpacket.ENUMERATE_ALLIANCE_TYPE_LEADER_NAME:
-			searchName := stringsupport.SJISToUTF8Lossy(pkt.Data2.ReadNullTerminatedBytes())
+			searchName := stringsupport.CP932ToUTF8Lossy(pkt.Data2.ReadNullTerminatedBytes())
 			for _, alliance := range tempAlliances {
 				if strings.Contains(alliance.ParentGuild.LeaderName, searchName) {
 					alliances = append(alliances, alliance)

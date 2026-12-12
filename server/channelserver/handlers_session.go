@@ -162,7 +162,7 @@ func saveAllCharacterData(s *Session, rpToAdd int) error {
 	}
 
 	// Force name to match to prevent corruption detection issues
-	// This handles SJIS/UTF-8 encoding differences across game versions
+	// This handles CP932/UTF-8 encoding differences across game versions
 	if characterSaveData.Name != s.Name {
 		s.logger.Debug("Correcting name mismatch before save",
 			zap.String("savedata_name", characterSaveData.Name),
@@ -542,7 +542,7 @@ func handleMsgMhfTransitMessage(s *Session, p mhfpacket.MHFPacket) {
 		bf.ReadUint16() // term length
 		maxResults = bf.ReadUint16()
 		bf.ReadUint8() // Unk
-		term = stringsupport.SJISToUTF8Lossy(bf.ReadNullTerminatedBytes())
+		term = stringsupport.CP932ToUTF8Lossy(bf.ReadNullTerminatedBytes())
 	case 3:
 		_ip := bf.ReadBytes(4)
 		ip = fmt.Sprintf("%d.%d.%d.%d", _ip[3], _ip[2], _ip[1], _ip[0])
@@ -579,8 +579,8 @@ func handleMsgMhfTransitMessage(s *Session, p mhfpacket.MHFPacket) {
 			}
 			resp.WriteUint16(snap.ServerPort)
 			resp.WriteUint32(snap.CharID)
-			sjisStageID := stringsupport.UTF8ToSJIS(snap.StageID)
-			sjisName := stringsupport.UTF8ToSJIS(snap.Name)
+			sjisStageID := stringsupport.UTF8ToCP932(snap.StageID)
+			sjisName := stringsupport.UTF8ToCP932(snap.Name)
 			resp.WriteUint8(uint8(len(sjisStageID) + 1))
 			resp.WriteUint8(uint8(len(sjisName) + 1))
 			resp.WriteUint16(uint16(len(snap.UserBinary3)))

@@ -21,7 +21,8 @@ func TestRawSQLValue(t *testing.T) {
 		{"not an object", float64(5), "", false, false},
 		{"string value", "hello", "", false, false},
 		{"valid raw", map[string]interface{}{"raw": "NOW()"}, "NOW()", true, false},
-		{"missing raw key", map[string]interface{}{"other": "x"}, "", false, true},
+		{"json text value", map[string]interface{}{"other": "x"}, "", false, false},
+		{"localized value", map[string]interface{}{"jp": "テスト", "fr": "Test"}, "", false, false},
 		{"extra key", map[string]interface{}{"raw": "NOW()", "other": "x"}, "", false, true},
 		{"non-string raw value", map[string]interface{}{"raw": 5.0}, "", false, true},
 	}
@@ -384,5 +385,35 @@ func TestApplySeedJSONTables_UnresolvableForeignKey(t *testing.T) {
 	_, err := applySeedJSONTables(db, logger, files, []string{"seed_child"})
 	if err == nil {
 		t.Error("expected an error for an unresolvable foreign key reference, got nil")
+	}
+}
+
+func TestBuildSeedInsert_LocalizedValue(t *testing.T) {
+	block := seedJSONBlock{
+		Table: "campaigns",
+		Rows: []map[string]interface{}{
+			{
+				"id":    float64(1),
+				"title": map[string]interface{}{"jp": "テスト", "fr": "Test"},
+			},
+		},
+	}
+
+	query, args, err := buildSeedInsert(block)
+	if err != nil {
+		t.Fatalf("buildSeedInsert: %v", err)
+	}
+	if want := "INSERT INTO campaigns (id, title) VALUES ($1, $2)"; query != want {
+		t.Errorf("query = %q, want %q", query, want)
+	}
+	if len(args) != 2 {
+		t.Fatalf("len(args) = %d, want 2", len(args))
+	}
+	got, ok := args[1].(string)
+	if !ok {
+		t.Fatalf("title arg is %T, want string", args[1])
+	}
+	if want := `{"fr":"Test","jp":"テスト"}`; got != want {
+		t.Errorf("title arg = %q, want %q", got, want)
 	}
 }

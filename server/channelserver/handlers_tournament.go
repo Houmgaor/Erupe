@@ -121,7 +121,7 @@ func handleMsgMhfEnumerateRanking(s *Session, p mhfpacket.MHFPacket) {
 	bf.WriteUint32(uint32(tournament.RewardEnd))
 	bf.WriteUint32(uint32(now))
 	bf.WriteUint8(state)
-	ps.Uint8(bf, tournament.Name, true)
+	ps.Uint8(bf, tournament.Name.Resolve(s.Lang()), true)
 
 	subEvents, err := s.server.tournamentRepo.GetSubEvents()
 	if err != nil {
@@ -134,7 +134,7 @@ func handleMsgMhfEnumerateRanking(s *Session, p mhfpacket.MHFPacket) {
 		bf.WriteUint16(uint16(se.CupGroup))
 		bf.WriteInt16(se.EventSubType)
 		bf.WriteUint32(se.QuestFileID)
-		ps.Uint8(bf, se.Name, true)
+		ps.Uint8(bf, se.Name.Resolve(s.Lang()), true)
 	}
 
 	cups, err := s.server.tournamentRepo.GetCups(tournament.ID)
@@ -148,8 +148,8 @@ func handleMsgMhfEnumerateRanking(s *Session, p mhfpacket.MHFPacket) {
 		bf.WriteUint16(uint16(cup.CupGroup))
 		bf.WriteUint16(uint16(cup.CupType))
 		bf.WriteUint16(uint16(cup.Unk))
-		ps.Uint8(bf, cup.Name, true)
-		ps.Uint16(bf, cup.Description, true)
+		ps.Uint8(bf, cup.Name.Resolve(s.Lang()), true)
+		ps.Uint16(bf, cup.Description.Resolve(s.Lang()), true)
 	}
 
 	doAckBufSucceed(s, pkt.AckHandle, bf.Data())
@@ -227,7 +227,7 @@ func handleMsgMhfInfoTournament(s *Session, p mhfpacket.MHFPacket) {
 		bf.WriteUint8(0)  // Unk4
 		bf.WriteUint32(0) // MinHR
 		bf.WriteUint32(0) // MaxHR
-		ps.Uint8(bf, tournament.Name, true)
+		ps.Uint8(bf, tournament.Name.Resolve(s.Lang()), true)
 		ps.Uint16(bf, "", false)
 	case 1:
 		// Return player registration status.
@@ -260,7 +260,7 @@ func handleMsgMhfInfoTournament(s *Session, p mhfpacket.MHFPacket) {
 			bf.WriteUint8(0) // not registered
 		}
 		bf.WriteUint32(0)
-		ps.Uint8(bf, tournament.Name, true)
+		ps.Uint8(bf, tournament.Name.Resolve(s.Lang()), true)
 	case 2:
 		// Return empty lists (reward structures unknown).
 		bf.WriteUint32(0)

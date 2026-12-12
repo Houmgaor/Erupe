@@ -120,12 +120,12 @@ func TestParseQuestBinary_RecoveredSections(t *testing.T) {
 }
 
 func TestCompileQuestJSON_RomanNumeralsUseIBMCodes(t *testing.T) {
-	b, err := toShiftJIS("Ⅰ-Ⅹ")
+	b, err := toCP932("Ⅰ-Ⅹ")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if want := []byte{0xFA, 0x4A, '-', 0xFA, 0x53, 0}; !bytes.Equal(b, want) {
-		t.Errorf("toShiftJIS = % x, want % x", b, want)
+		t.Errorf("toCP932 = % x, want % x", b, want)
 	}
 }
 

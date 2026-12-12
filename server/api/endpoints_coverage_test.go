@@ -417,7 +417,7 @@ func TestDeleteCharacterEndpoint_FinalizedChar(t *testing.T) {
 
 func TestExportSaveEndpoint_Success(t *testing.T) {
 	logger := NewTestLogger(t)
-	c := NewTestConfig()
+	c := NewExportTestConfig()
 
 	server := &APIServer{
 		logger:      logger,
@@ -426,6 +426,7 @@ func TestExportSaveEndpoint_Success(t *testing.T) {
 			userID: 1,
 		},
 		charRepo: &mockAPICharacterRepo{
+			saveState: &CharacterSaveState{},
 			exportResult: map[string]interface{}{
 				"name": "TestHunter",
 				"hr":   100,
@@ -445,11 +446,14 @@ func TestExportSaveEndpoint_Success(t *testing.T) {
 		t.Errorf("status = %d, want 200", rec.Code)
 	}
 
-	var resp ExportData
+	var resp SaveExportResponse
 	if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
 		t.Fatalf("decode error: %v", err)
 	}
 	if resp.Character["name"] != "TestHunter" {
 		t.Errorf("character name = %v, want TestHunter", resp.Character["name"])
+	}
+	if resp.Manifest.Format != saveExportFormat {
+		t.Errorf("manifest format = %q, want %q", resp.Manifest.Format, saveExportFormat)
 	}
 }

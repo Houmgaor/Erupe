@@ -235,8 +235,10 @@ func (r *apiAdminRepository) DeleteEvents(ctx context.Context, eventType string)
 }
 
 // isNotFound reports whether err is the repository's "no such row" signal.
+// Both are accepted: a single-row read yields sql.ErrNoRows, and a write that
+// matched no row yields errNotFound.
 func isNotFound(err error) bool {
-	return errors.Is(err, sql.ErrNoRows)
+	return errors.Is(err, sql.ErrNoRows) || errors.Is(err, errNotFound)
 }
 
 // validEventType mirrors the events.event_type enum in the schema.

@@ -238,3 +238,73 @@ func TestAdminPage(t *testing.T) {
 		t.Error("page does not use the config API")
 	}
 }
+
+func TestLoginNoticesHotReload(t *testing.T) {
+	s, _ := configTestServer(t)
+	rr := adminRequest(t, s, "PATCH", "/v2/admin/config", map[string]interface{}{
+		"set": map[string]interface{}{
+			"LoginNotices": []string{"<BODY>Sieg closed for maintenance", "Back at noon"},
+		},
+	})
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rr.Code, rr.Body)
+	}
+	// The running config changed: the next sign-in serves the new notices.
+	got := s.erupeConfig.LoginNotices
+	if len(got) != 2 || !strings.Contains(got[0], "maintenance") {
+		t.Fatalf("running config not updated: %q", got)
+	}
+	var st ConfigState
+	decodeInto(t, rr, &st)
+	f := fieldState(t, st, "LoginNotices")
+	if f.Pending {
+		t.Error("a hot-reloaded option still reported as pending")
+	}
+	if !f.HotReload {
+		t.Error("option not marked as hot-reloadable")
+	}
+	if st.Pending {
+		t.Error("state reports pending work after a hot reload")
+	}
+	// And it stays applied-and-not-pending on the next read, because the
+	// running FileData now matches the file on disk.
+	rr = adminRequest(t, s, "GET", "/v2/admin/config", nil)
+	decodeInto(t, rr, &st)
+	if fieldState(t, st, "LoginNotices").Pending || st.Pending {
+		t.Error("pending again on read-back")
+	}
+}
+
+func TestLoginNoticesUnsetHotReloads(t *testing.T) {
+	s, _ := configTestServer(t)
+	s.erupeConfig.LoginNotices = []string{"something"}
+	rr := adminRequest(t, s, "PATCH", "/v2/admin/config", map[string]interface{}{
+		"unset": []string{"LoginNotices"},
+	})
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rr.Code, rr.Body)
+	}
+	// Empty, not nil: every reader copies the slice and relies on it being
+	// usable.
+	if s.erupeConfig.LoginNotices == nil || len(s.erupeConfig.LoginNotices) != 0 {
+		t.Fatalf("running config: %#v", s.erupeConfig.LoginNotices)
+	}
+}
+
+func TestNonHotReloadableStaysPending(t *testing.T) {
+	s, _ := configTestServer(t)
+	rr := adminRequest(t, s, "PATCH", "/v2/admin/config", map[string]interface{}{
+		"set": map[string]interface{}{"Sign.Port": 53313},
+	})
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rr.Code, rr.Body)
+	}
+	var st ConfigState
+	decodeInto(t, rr, &st)
+	if !fieldState(t, st, "Sign.Port").Pending || !st.Pending {
+		t.Error("an option that needs a restart must stay pending")
+	}
+	if fieldState(t, st, "Sign.Port").HotReload {
+		t.Error("Sign.Port reported as hot-reloadable")
+	}
+}

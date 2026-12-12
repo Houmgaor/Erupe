@@ -3,6 +3,8 @@ package api
 import (
 	"context"
 	"time"
+
+	"erupe-ce/server/channelserver"
 )
 
 // Repository interfaces decouple API server business logic from concrete
@@ -65,6 +67,9 @@ type APICharacterRepo interface {
 	GetForUser(ctx context.Context, userID uint32) ([]Character, error)
 	// ExportSave returns the full character row as a map.
 	ExportSave(ctx context.Context, userID, charID uint32) (map[string]interface{}, error)
+	// ExportSaveState returns a character's save checksum and any pending
+	// import token, for the self-service export preconditions.
+	ExportSaveState(ctx context.Context, userID, charID uint32) (*CharacterSaveState, error)
 	// GrantImportToken sets a one-time import token for a character owned by userID.
 	GrantImportToken(ctx context.Context, charID, userID uint32, token string, expiry time.Time) error
 	// RevokeImportToken clears any pending import token for a character owned by userID.
@@ -72,6 +77,14 @@ type APICharacterRepo interface {
 	// ImportSave atomically validates+consumes the import token and writes all save blobs.
 	// Returns an error if the token is invalid, expired, or the character doesn't belong to userID.
 	ImportSave(ctx context.Context, charID, userID uint32, token string, blobs SaveBlobs) error
+}
+
+// CharacterSaveState is the subset of a characters row the self-service
+// export needs to decide whether the save is safe to hand out.
+type CharacterSaveState struct {
+	SavedataHash []byte // nil when no checksum was ever stored
+	// ImportTokenActive is true while a pending import token is still valid.
+	ImportTokenActive bool
 }
 
 // APIEventRepo defines the contract for read-only event data access.
@@ -127,21 +140,26 @@ type NoticeRow struct {
 
 // DistributionRow is a gift-box distribution header.
 type DistributionRow struct {
-	ID              int        `db:"id" json:"id"`
-	CharacterID     *uint32    `db:"character_id" json:"characterId"`
-	Type            int        `db:"type" json:"type"`
-	Deadline        *time.Time `db:"deadline" json:"deadline"`
-	EventName       string     `db:"event_name" json:"eventName"`
-	Description     string     `db:"description" json:"description"`
-	TimesAcceptable int        `db:"times_acceptable" json:"timesAcceptable"`
-	MinHR           *int       `db:"min_hr" json:"minHr"`
-	MaxHR           *int       `db:"max_hr" json:"maxHr"`
-	MinSR           *int       `db:"min_sr" json:"minSr"`
-	MaxSR           *int       `db:"max_sr" json:"maxSr"`
-	MinGR           *int       `db:"min_gr" json:"minGr"`
-	MaxGR           *int       `db:"max_gr" json:"maxGr"`
-	Rights          *int       `db:"rights" json:"rights"`
-	Selection       *bool      `db:"selection" json:"selection"`
+	ID          int        `db:"id" json:"id"`
+	CharacterID *uint32    `db:"character_id" json:"characterId"`
+	Type        int        `db:"type" json:"type"`
+	Deadline    *time.Time `db:"deadline" json:"deadline"`
+	// EventName and Description are text columns that may hold either a plain
+	// string or a language map (JSON), so they scan and bind through the
+	// localized type. The API exposes them as plain strings: read form is
+	// resolved (falling back to the server language), write form accepts a
+	// plain string or a {"jp": "…", "fr": "…"} object.
+	EventName       channelserver.LocalizedString `db:"event_name" json:"eventName"`
+	Description     channelserver.LocalizedString `db:"description" json:"description"`
+	TimesAcceptable int                           `db:"times_acceptable" json:"timesAcceptable"`
+	MinHR           *int                          `db:"min_hr" json:"minHr"`
+	MaxHR           *int                          `db:"max_hr" json:"maxHr"`
+	MinSR           *int                          `db:"min_sr" json:"minSr"`
+	MaxSR           *int                          `db:"max_sr" json:"maxSr"`
+	MinGR           *int                          `db:"min_gr" json:"minGr"`
+	MaxGR           *int                          `db:"max_gr" json:"maxGr"`
+	Rights          *int                          `db:"rights" json:"rights"`
+	Selection       *bool                         `db:"selection" json:"selection"`
 }
 
 // DistributionItemRow is one item inside a distribution.
@@ -186,4 +204,14 @@ type APIAdminRepo interface {
 	// ReplaceEvent removes every row of eventType and inserts one starting at start.
 	ReplaceEvent(ctx context.Context, eventType string, start time.Time) (AdminEventRow, error)
 	DeleteEvents(ctx context.Context, eventType string) (int64, error)
+
+	QueryShopItems(ctx context.Context, shopType uint8, shopID uint32) ([]ShopItemRow, error)
+	ShopItemExists(ctx context.Context, id uint32) (bool, error)
+	InsertShopItem(ctx context.Context, shopType uint8, shopID uint32, item ShopItemRow) error
+	UpdateShopItem(ctx context.Context, item ShopItemRow) error
+	DeleteShopItem(ctx context.Context, id uint32) error
+
+	QueryEventQuests(ctx context.Context) ([]EventQuestRow, error)
+	UpdateEventQuest(ctx context.Context, row EventQuestRow) error
+	ResetEventQuestStartTimes(ctx context.Context, start time.Time) (int64, error)
 }

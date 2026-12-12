@@ -252,7 +252,7 @@ func TestAdminDistributions(t *testing.T) {
 	}
 	var created AdminDistribution
 	decodeInto(t, rr, &created)
-	if created.ID == 0 || created.Description == "" || created.TimesAcceptable != 1 {
+	if created.ID == 0 || created.Description.Resolve("") == "" || created.TimesAcceptable != 1 {
 		t.Errorf("defaults not applied: %+v", created.DistributionRow)
 	}
 	if len(repo.distItems[created.ID]) != 1 || *repo.distItems[created.ID][0].ItemID != itemID {
@@ -273,7 +273,7 @@ func TestAdminDistributions(t *testing.T) {
 	rr = adminRequest(t, s, http.MethodGet, "/v2/admin/distributions/"+itoa(created.ID), nil)
 	var detail AdminDistribution
 	decodeInto(t, rr, &detail)
-	if detail.EventName != "Welcome" || len(detail.Items) != 1 {
+	if detail.EventName.Resolve("") != "Welcome" || len(detail.Items) != 1 {
 		t.Errorf("detail: %+v", detail)
 	}
 	if rr := adminRequest(t, s, http.MethodGet, "/v2/admin/distributions/999", nil); rr.Code != http.StatusNotFound {
@@ -390,5 +390,64 @@ func TestAdminReloadContent_RequiresOp(t *testing.T) {
 	rr := adminRequest(t, s, "POST", "/v2/admin/content/reload", nil)
 	if rr.Code != http.StatusForbidden {
 		t.Fatalf("status %d, want 403", rr.Code)
+	}
+}
+
+// TestAdminDistributionLocalizedText checks that a distribution can be created
+// with a language map (as content files do), that it is stored as JSON, and
+// that the API answers with the text resolved to the server language.
+func TestAdminDistributionLocalizedText(t *testing.T) {
+	s, repo := adminTestServer(t)
+	s.erupeConfig.Language = "fr"
+
+	body := map[string]interface{}{
+		"type":        1,
+		"eventName":   map[string]string{"jp": "歓迎", "fr": "Bienvenue"},
+		"description": map[string]string{"jp": "どうぞ", "fr": "~C05Voici un cadeau !"},
+		"items":       []map[string]interface{}{{"itemType": 7, "itemId": 1, "quantity": 1}},
+	}
+	rr := adminRequest(t, s, http.MethodPost, "/v2/admin/distributions", body)
+	if rr.Code != http.StatusCreated {
+		t.Fatalf("create: %d %s", rr.Code, rr.Body.String())
+	}
+	var created AdminDistribution
+	decodeInto(t, rr, &created)
+	if got := created.EventName.Resolve(""); got != "Bienvenue" {
+		t.Errorf("response eventName = %q, want the server-language value", got)
+	}
+
+	// Stored as JSON in the text column, like content files.
+	stored, err := repo.dists[0].EventName.Value()
+	if err != nil {
+		t.Fatalf("value: %v", err)
+	}
+	if s, ok := stored.(string); !ok || !strings.Contains(s, `"fr":"Bienvenue"`) {
+		t.Errorf("stored eventName = %v, want JSON text with the fr value", stored)
+	}
+
+	// The list endpoint resolves too, instead of leaking raw JSON.
+	rr = adminRequest(t, s, http.MethodGet, "/v2/admin/distributions", nil)
+	var list struct {
+		Distributions []AdminDistribution `json:"distributions"`
+	}
+	decodeInto(t, rr, &list)
+	if len(list.Distributions) != 1 || list.Distributions[0].Description.Resolve("") != "~C05Voici un cadeau !" {
+		t.Errorf("list: %+v", list.Distributions)
+	}
+}
+
+// TestAdminDistributionLocalizedTooLong: a language entry that would not fit
+// the uint16 length prefix on the wire is rejected up front.
+func TestAdminDistributionLocalizedTooLong(t *testing.T) {
+	s, _ := adminTestServer(t)
+	long := strings.Repeat("a", 0x10000)
+	body := map[string]interface{}{
+		"type":      1,
+		"eventName": map[string]string{"fr": "ok", "jp": long},
+		"items":     []map[string]interface{}{{"itemType": 7, "itemId": 1, "quantity": 1}},
+	}
+	rr := adminRequest(t, s, http.MethodPost, "/v2/admin/distributions", body)
+	if rr.Code != http.StatusBadRequest {
+		t.Fatalf("want 400 for an oversized language entry, got %d %s", rr.Code, rr.Body.String())
 	}
 }

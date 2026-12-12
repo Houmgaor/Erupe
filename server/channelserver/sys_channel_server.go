@@ -85,6 +85,7 @@ type Server struct {
 	towerService       *TowerService
 	festaService       *FestaService
 	erupeConfig        *cfg.Config
+	adminAPI           *httpAdminAPI
 	acceptConns        chan net.Conn
 	deleteConns        chan net.Conn
 	sessions           map[net.Conn]*Session
@@ -235,6 +236,10 @@ func (s *Server) Start() error {
 	if s.erupeConfig.Discord.Enabled && s.discordBot != nil {
 		s.discordBot.AddHandler(s.onDiscordMessage)
 		s.discordBot.AddHandler(s.onInteraction)
+		// Admin slash commands (#53 phase 4) talk to the operator API over
+		// HTTP with their own key, so they work in a multi-process setup once
+		// the registry is remote.
+		s.discordBot.AddHandler(s.onAdminInteraction)
 	}
 
 	return nil

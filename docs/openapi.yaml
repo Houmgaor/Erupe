@@ -2,6 +2,11 @@ openapi: 3.1.0
 info:
   title: Erupe API
   description: REST API for the Erupe Monster Hunter Frontier server emulator.
+  # Bumped only for breaking changes, and only when a release is cut. Every
+  # change since 2.0.0 was additive (new paths, new optional fields, new
+  # schemas), which no client can observe, so the minor bumps that tracked
+  # individual PRs were reverted: they told integrators nothing and nothing in
+  # the repository reads this field.
   version: 2.0.0
   license:
     name: MIT
@@ -136,6 +141,28 @@ paths:
               schema:
                 $ref: "#/components/schemas/HealthResponse"
 
+  /v2/server/info:
+    get:
+      summary: Server software and game version
+      description: |
+        Reports the configured ClientMode in the normalized form launchers use as a
+        manifest ID (`g101` for `G10.1`, `zz` for `ZZ`).
+      operationId: serverInfo
+      tags: [public]
+      responses:
+        "200":
+          description: Server identity
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [clientMode, manifestId, name, version]
+                properties:
+                  clientMode: { type: string, examples: [ZZ] }
+                  manifestId: { type: string, examples: [zz, g101] }
+                  name: { type: string, examples: [Erupe-CE] }
+                  version: { type: string, examples: ["9.7.0"] }
+
   /v2/server/status:
     get:
       summary: Get server status
@@ -224,7 +251,17 @@ paths:
 
   /v2/characters/{id}/export:
     get:
-      summary: Export character save data
+      summary: Download a character save for transfer to another server
+      description: |
+        Returns a copy of the character row, save blobs included, wrapped with a
+        manifest naming the origin server and its ClientMode (saves are binary and
+        only portable between servers running the same ClientMode).
+
+        Requires `SavedataExport.Enabled` (404 when off). The character must belong
+        to the caller; unknown and foreign IDs both answer 404. Refused with 409 for
+        an unfinished character, a save failing its stored checksum, or a pending
+        import token. Limited to `SavedataExport.MaxExportsPerHr` per account per
+        hour (429 with `Retry-After`).
       operationId: exportSave
       tags: [characters]
       security:
@@ -233,26 +270,490 @@ paths:
         - $ref: "#/components/parameters/characterId"
       responses:
         "200":
-          description: Full character data for backup
+          description: Versioned save export, also what POST /v2/characters/{id}/import accepts
+          headers:
+            Content-Disposition:
+              schema: { type: string }
+              description: Attachment filename `erupe-char-<id>.json`
+            Cache-Control:
+              schema: { type: string, enum: [no-store] }
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ExportData"
+                $ref: "#/components/schemas/SaveExport"
         "401":
           $ref: "#/components/responses/Unauthorized"
-        "400":
-          description: Invalid character ID
+        "404":
+          description: No such character, or save export disabled
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+              examples:
+                not_found: { value: { error: not_found, message: No such character } }
+                export_disabled: { value: { error: export_disabled, message: Save export is disabled on this server } }
+        "409":
+          description: Refused (incomplete character, failing checksum, pending import)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+              examples:
+                checked:
+                  value: { error: integrity_check_failed, message: The stored save fails its integrity check and cannot be exported }
+        "429":
+          description: Rate limited
+          headers:
+            Retry-After: { schema: { type: integer }, description: Seconds until the window resets }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v2/characters/{id}/import-token:
+    post:
+      summary: Issue a one-time import token for a character
+      description: |
+        Lets a player authorise the import of a save onto a character they own,
+        without an operator running `saveutil grant-import`. Replaces any token
+        already pending for the character. Requires `SavedataExport.Enabled`
+        (404 when off) and is limited to `SavedataExport.MaxTokensPerHr` per
+        account per hour (429).
+      operationId: issueImportToken
+      tags: [characters]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/characterId"
+      responses:
+        "201":
+          description: Token issued
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/ImportToken"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: No such character, not owned by the caller, or export disabled
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "409":
+          description: The character is not finished yet
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "429":
+          description: Rate limited
+          headers:
+            Retry-After: { schema: { type: integer } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
         "500":
           $ref: "#/components/responses/InternalError"
+
+  /v2/characters/{id}/import:
+    post:
+      summary: Import a save with a one-time token
+      description: |
+        Writes the save blobs from an export onto a character the caller owns, then
+        consumes the token. The `import_token` may come from
+        `POST /v2/characters/{id}/import-token` or from `saveutil grant-import`.
+
+        The blob must match the `savedata_hash` from the export (400 on mismatch or
+        on a blob that fails to decompress); when the export carries no hash, one is
+        computed. A token that is invalid, expired, or belongs to another account
+        answers 403.
+      operationId: importSave
+      tags: [characters]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/characterId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [import_token, character]
+              properties:
+                import_token: { type: string }
+                character:
+                  type: object
+                  additionalProperties: true
+                  description: The `character` object of a SaveExport (base64 blobs)
+      responses:
+        "200":
+          description: Save imported
+        "400":
+          description: Malformed body, undecodable blob, or checksum mismatch
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+              examples:
+                checksum:
+                  value: { error: integrity_check_failed, message: Savedata does not match the checksum recorded at export }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Token invalid, expired, or character not owned by the caller
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
 
   # ── Operator endpoints ───────────────────────────────────────────────────
   # All /v2/admin routes take the same bearer token as the player endpoints
   # and additionally require users.op = true (403 otherwise). Every mutation
   # is logged with the operator's user ID.
+
+  /metrics:
+    get:
+      summary: Prometheus metrics
+      description: |
+        Server and game metrics in Prometheus text format (0.0.4): build info,
+        uptime, database reachability, connected players, channels, Great
+        Slaying state and operator API latency. **No token**: Prometheus cannot
+        follow a refresh flow, so the switch is `Prometheus.Enabled`. Answers
+        404 when it is off. Expose the API port only to the scraper, or
+        allow-list `/metrics` at the reverse proxy.
+      operationId: metrics
+      tags: [observability]
+      security: []
+      responses:
+        "200":
+          description: Metrics in the Prometheus text exposition format
+          content:
+            text/plain:
+              schema: { type: string }
+        "404":
+          description: Metrics are disabled
+
+  /v2/admin/stream:
+    get:
+      summary: Live player and Raviente events (server-sent events)
+      description: |
+        Sends a `ready` event with the polling interval, then a `snapshot` event
+        every interval seconds carrying the player list and the Raviente states
+        together. A comment line after each snapshot keeps proxies awake.
+
+        **Authentication is the usual bearer header.** `EventSource` cannot set
+        headers, so this route is meant to be read with `fetch()` streaming; a
+        `?token=` query parameter is deliberately **not** accepted, because it
+        would leak the credential into proxy logs, history and Referer headers.
+        Needs `read:players` for an API key.
+      operationId: adminStream
+      tags: [admin, observability]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: query, name: interval, schema: { type: integer, default: 5, minimum: 1, maximum: 300 } }
+      responses:
+        "200":
+          description: An event stream of `ready` and `snapshot` events
+          content:
+            text/event-stream:
+              schema: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v2/admin/api-keys:
+    get:
+      summary: List your API keys
+      description: |
+        Only the caller's own keys. The plaintext token and its hash are never
+        returned: only the display prefix.
+      operationId: adminListAPIKeys
+      tags: [admin]
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: The caller's keys
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  apiKeys:
+                    type: array
+                    items: { $ref: "#/components/schemas/APIKey" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      summary: Create an API key
+      description: |
+        The plaintext token is returned **once**, in this response, and never
+        again: the server stores only its SHA-256 hash. At least one scope is
+        required. The key belongs to the caller's account; there is no way to
+        mint a key for another account. Requires the `admin:users` scope when
+        called with another API key.
+      operationId: adminCreateAPIKey
+      tags: [admin]
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, scopes]
+              properties:
+                name: { type: string, maxLength: 64, example: monitoring }
+                scopes:
+                  type: array
+                  minItems: 1
+                  items: { $ref: "#/components/schemas/APIScope" }
+                expiresAt:
+                  type: string
+                  format: date-time
+                  description: Optional. Must be in the future and within 10 years.
+      responses:
+        "201":
+          description: Key created; contains the only copy of the token
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/APIKey"
+                  - type: object
+                    required: [token]
+                    properties:
+                      token: { type: string, description: Plaintext key, shown once }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v2/admin/api-keys/{id}:
+    delete:
+      summary: Revoke an API key
+      description: |
+        The key stops working immediately (401 on its next request). Only the
+        owner can revoke their key; an id owned by someone else answers 404, so
+        key ids of other operators cannot be enumerated.
+      operationId: adminDeleteAPIKey
+      tags: [admin]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        "204": { description: Revoked }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v2/admin/players/{charID}/kick:
+    post:
+      summary: Disconnect a player
+      description: |
+        Closes the player's connection. This is **not** a ban: nothing is
+        persisted and the player can reconnect at once. The reason is recorded
+        in the audit trail and the server log; the client is not told why.
+      operationId: adminKickPlayer
+      tags: [admin, session]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: charID, required: true, schema: { type: integer } }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string, maxLength: 200 }
+      responses:
+        "204": { description: Disconnected }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: Player is not connected, or session actions are disabled
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /v2/admin/channels/{port}/reload:
+    post:
+      summary: Re-send a stage to everyone in it
+      description: |
+        The operator form of the in-game reload command: every session in the
+        stage receives the delete/reinsert sequence that makes its client
+        re-create the other players and objects. Use it to fix an "invisible
+        player" after a stuck load. `port` 0 visits every channel.
+      operationId: adminReloadStage
+      tags: [admin, session]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: port, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [stageId]
+              properties:
+                stageId: { type: string, example: hs_l0u1 }
+      responses:
+        "200":
+          description: Number of sessions reloaded
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  stageId: { type: string }
+                  sessions: { type: integer }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: No stage with that id
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /v2/admin/users/{id}/courses:
+    post:
+      summary: Enable or disable a subscription course
+      description: |
+        Works through the course mapping (aliases such as `HL`, `EX`, `NBoost`,
+        `Rasta`, or a numeric slot), never a raw rights mask. The change is
+        written to the account and pushed to the live session if one exists.
+        A course the operator has not enabled in `Courses` answers 403.
+      operationId: adminSetCourse
+      tags: [admin, session]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer }, description: Account id }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [course]
+              properties:
+                course: { type: string, example: NBoost }
+                enabled: { type: boolean, default: true }
+      responses:
+        "200":
+          description: What changed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CourseChange" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v2/admin/characters/{id}/keyquest:
+    put:
+      summary: Override a player's key quest
+      description: |
+        **High risk.** Requires the `admin:users` scope **and**
+        `SessionActions.AllowKeyQuest` (off by default), because a wrong value
+        changes what the client believes about its own progress. G10 or later
+        only. The override is applied when the character next saves.
+      operationId: adminSetKeyQuest
+      tags: [admin, session]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer }, description: Character id }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kqf]
+              properties:
+                kqf: { type: string, pattern: "^[0-9a-fA-F]{32}$", description: 16 bytes, hex }
+      responses:
+        "204": { description: Applied to the live session }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: Link lacks admin:users, override disabled, or client older than G10
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "404":
+          description: Player is not connected
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /v2/admin/players/{charID}/teleport:
+    post:
+      summary: Move a player to another stage
+      description: |
+        **Off by default.** Requires the `admin:users` scope **and**
+        `SessionActions.AllowTeleport`. The target stage must already exist.
+        The transition goes through the same path as the client's own move, so
+        the stage bookkeeping is identical to a normal zone change.
+      operationId: adminTeleportPlayer
+      tags: [admin, session]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: charID, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [stageId]
+              properties:
+                stageId: { type: string, example: hs_l0u1 }
+      responses:
+        "204": { description: Moved }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: Link lacks admin:users, or teleport is disabled
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "404":
+          description: Player not connected, or no such stage
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /v2/admin/audit:
+    get:
+      summary: Read the operator audit trail
+      description: |
+        Persistent record of operator mutations, newest first. Each entry names
+        the account, the API key if one was used, the action and a short target.
+        Answers 503 when no audit repository is wired (tests, or a database-less
+        API).
+      operationId: adminListAudit
+      tags: [admin]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: query, name: limit, schema: { type: integer, default: 50, maximum: 500 } }
+        - { in: query, name: actor, schema: { type: integer }, description: Only entries by this operator user ID }
+      responses:
+        "200":
+          description: Audit entries
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  entries:
+                    type: array
+                    items: { $ref: "#/components/schemas/AuditEntry" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503":
+          description: Audit trail unavailable
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
 
   /v2/admin/users:
     get:
@@ -356,7 +857,7 @@ paths:
                 expires: { type: string, format: date-time }
       responses:
         "204": { description: Banned }
-        "400": { description: Expiry in the past, or banning yourself (`self_ban`) }
+        "400": { description: "Expiry in the past, or banning yourself (`self_ban`)" }
         "404": { $ref: "#/components/responses/NotFound" }
     delete:
       summary: Lift a ban
@@ -536,6 +1037,166 @@ paths:
                 properties:
                   removed: { type: integer }
 
+  /v2/admin/players:
+    get:
+      summary: Players currently connected
+      description: |
+        Live snapshot of the channel servers. Answers 503 when the API runs
+        without channel state (for example in a separate process).
+      operationId: adminListPlayers
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Connected players
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  players:
+                    type: array
+                    items: { $ref: "#/components/schemas/Player" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503":
+          description: Game control not available
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /v2/admin/raviente:
+    get:
+      summary: Raviente siege state, one entry per channel
+      operationId: adminRaviente
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: One state per channel
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  channels:
+                    type: array
+                    items: { $ref: "#/components/schemas/RavienteState" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503":
+          description: Game control not available
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /v2/admin/raviente/start:
+    put:
+      summary: Start a Raviente siege
+      description: |
+        With no channel, starts on the channel that has the most players signed up.
+        `channel` is a channel port (54001+); it may be given in the query string or
+        the body. Answers 404 for an unknown channel, 409 when no players are signed
+        up or the siege already runs.
+      operationId: adminStartRaviente
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { in: query, name: channel, required: false, schema: { type: integer }, description: Channel port }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RavienteRequest" }
+      responses:
+        "200":
+          description: The siege state after starting
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RavienteState" }
+        "400": { description: channel is not a port number }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { description: Unknown channel }
+        "409":
+          description: No players signed up, or the siege already started
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "503":
+          description: Game control not available
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+    post:
+      summary: Start a Raviente siege (alias of PUT)
+      operationId: adminStartRavientePost
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RavienteRequest" }
+      responses:
+        "200": { description: Started }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v2/admin/raviente/stop:
+    delete:
+      summary: Stop a Raviente siege
+      description: |
+        Resets the siege state. Without `force=true` it refuses (409) while players
+        are signed up. `channel` may be given in the query string or the body.
+      operationId: adminStopRaviente
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { in: query, name: channel, required: false, schema: { type: integer }, description: Channel port }
+        - { in: query, name: force, required: false, schema: { type: boolean }, description: Reset even with players signed up }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RavienteRequest" }
+      responses:
+        "204": { description: Stopped }
+        "400": { description: channel is not a port number }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { description: Unknown channel }
+        "409":
+          description: Players are still signed up
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "503":
+          description: Game control not available
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+    post:
+      summary: Stop a Raviente siege (alias of DELETE)
+      operationId: adminStopRavientePost
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RavienteRequest" }
+      responses:
+        "204": { description: Stopped }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
   /v2/admin/content/reload:
     post:
       summary: Synchronise the content directory into the database
@@ -561,6 +1222,189 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ContentReload" }
+
+  /v2/admin/shops/{shopType}/{shopID}:
+    get:
+      summary: List a shop tab
+      description: |
+        Rows of one `shop_items` tab, in the order players receive them:
+        cheapest first, then by id. The client keeps the first 256 rows of
+        that order and drops the rest (`maxItemRows`), so `truncated: true`
+        means the tail of this list is invisible in game. Reported, never
+        fixed quietly: move a listing to another tab, or raise its cost.
+      operationId: adminListShop
+      tags: [admin, content]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: shopType, required: true, schema: { type: integer, minimum: 0, maximum: 255 } }
+        - { in: path, name: shopID, required: true, schema: { type: integer, minimum: 0 } }
+      responses:
+        "200":
+          description: The tab
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ShopTab" }
+        "400": { description: The scope is not a number }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      summary: Add a row to a shop tab
+      description: |
+        `id` is required and is the row's item hash, the key the client and
+        the purchase counters (`shop_items_bought`) use; it is never
+        generated, and reusing an id another item held would hand players
+        their old count on the new item, so a taken id answers 409.
+      operationId: adminCreateShopItem
+      tags: [admin, content]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: shopType, required: true, schema: { type: integer, minimum: 0, maximum: 255 } }
+        - { in: path, name: shopID, required: true, schema: { type: integer, minimum: 0 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ShopItem" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ShopItem" }
+        "400": { description: "`id` or `itemId` missing, or a value out of range" }
+        "409": { description: A row with that id already exists; use PATCH }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v2/admin/shops/{shopType}/{shopID}/{id}:
+    patch:
+      summary: Change a shop row
+      description: |
+        Replaces the fields that decide what players see. The row keeps its
+        id and its tab; changing `id` is refused, and an id belonging to
+        another tab answers 404 so a misplaced id cannot be edited through
+        the wrong shop.
+      operationId: adminUpdateShopItem
+      tags: [admin, content]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: shopType, required: true, schema: { type: integer, minimum: 0, maximum: 255 } }
+        - { in: path, name: shopID, required: true, schema: { type: integer, minimum: 0 } }
+        - { in: path, name: id, required: true, schema: { type: integer, minimum: 1 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ShopItem" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ShopItem" }
+        "400": { description: Invalid body, or an attempt to change the id }
+        "404": { description: No such row in this tab }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    delete:
+      summary: Delete a shop row
+      description: |
+        Removes the row and its purchase counters in one transaction: leaving
+        the counters behind would give the next row reusing that id a
+        phantom "already bought" count.
+      operationId: adminDeleteShopItem
+      tags: [admin, content]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: shopType, required: true, schema: { type: integer, minimum: 0, maximum: 255 } }
+        - { in: path, name: shopID, required: true, schema: { type: integer, minimum: 0 } }
+        - { in: path, name: id, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        "204": { description: Deleted }
+        "404": { description: No such row in this tab }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v2/admin/event-quests:
+    get:
+      summary: List event quests
+      description: Every `event_quests` row, in the order the channel server serves them.
+      operationId: adminListEventQuests
+      tags: [admin, content]
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: The rows
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/EventQuest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v2/admin/event-quests/reset:
+    post:
+      summary: Restart the event quest rotation
+      description: |
+        Sets one `start_time` on every row, so the rotation restarts from that
+        instant for the whole table — the recurring operator task ("put the
+        event quests back up from Monday") done once instead of row by row.
+        An empty body means now.
+      operationId: adminResetEventQuests
+      tags: [admin, content]
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                startTime: { type: string, format: date-time }
+      responses:
+        "200":
+          description: Applied
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  startTime: { type: string, format: date-time }
+                  rows: { type: integer }
+        "400": { description: "`startTime` is not a date" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v2/admin/event-quests/{id}:
+    patch:
+      summary: Change one event quest
+      description: |
+        Partial update: fields the body omits keep their value. The id and the
+        rotation period are what the client keys on; `startTime` shifts the
+        whole cycle for this row, `activeDays`/`inactiveDays` set its period.
+        Negative periods are refused: they read as "the event vanished"
+        rather than "the period is wrong".
+      operationId: adminUpdateEventQuest
+      tags: [admin, content]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer, minimum: 1 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EventQuest" }
+      responses:
+        "200":
+          description: Updated (echoes the fields sent)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EventQuest" }
+        "400": { description: A value out of range }
+        "404": { description: No such event quest }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
 
   /v2/admin/config:
     get:
@@ -588,9 +1432,13 @@ paths:
         Validates each value against its option (type, range, allowed
         values), checks that the resulting file still loads, keeps the
         previous file as `<file>.bak` and writes the new one. Keys the request
-        does not name keep their spelling, order and value. Changes apply at
-        the next restart. Every change is logged with the operator's ID
-        (secret values are not logged).
+        does not name keep their spelling, order and value. Most changes
+        apply at the next restart; the options marked `hotReload: true` in the
+        reply (currently `LoginNotices`) apply at once, under the lock that
+        guards them, and are never reported as `pending`. Unsetting
+        `LoginNotices` means an empty list, not a removed key. Every change is
+        logged with the operator's ID (secret values are not logged, and the
+        applied options are listed separately).
       operationId: adminPatchConfig
       tags: [admin]
       security: [{ bearerAuth: [] }]
@@ -621,9 +1469,10 @@ paths:
               schema: { $ref: "#/components/schemas/ConfigState" }
         "400": { description: Unknown option, invalid value, or nothing to change }
         "404": { description: The server was not started from a config file }
-        "409": { description: The file changed since `version` (`config_changed`), or it is not JSON (`not_json`) }
+        "409": { description: "The file changed since `version` (`config_changed`), or it is not JSON (`not_json`)" }
         "422": { description: The resulting file would not load }
 
+  # Served only when API.PatchTree.Enabled is true (see Erupe Configuration).
   /mhf_file.php:
     get:
       summary: Game-file manifest or connectivity check (patch tree)
@@ -684,7 +1533,12 @@ components:
     bearerAuth:
       type: http
       scheme: bearer
-      description: Session token returned by /v2/login or /v2/register
+      description: |
+        Either a session token returned by /v2/login or /v2/register (no
+        scopes, gated only by `users.op`), or an **operator API key** starting
+        with `erupe_`, created through `POST /v2/admin/api-keys`. An API key is
+        limited to its scopes: a route outside them answers 403, and an admin
+        scope still requires its owner to be an operator.
 
   parameters:
     characterId:
@@ -722,6 +1576,12 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
+    BadRequest:
+      description: Malformed request or invalid value
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
     NotFound:
       description: No such resource
       content:
@@ -730,6 +1590,44 @@ components:
             $ref: "#/components/schemas/ErrorResponse"
 
   schemas:
+    APIKey:
+      type: object
+      properties:
+        id: { type: integer }
+        userId: { type: integer }
+        name: { type: string }
+        prefix: { type: string, description: Display prefix, e.g. "erupe_1a2b3c…" }
+        scopes: { type: string, description: Comma-separated scope list }
+        createdAt: { type: string, format: date-time }
+        lastUsedAt: { type: string, format: date-time, nullable: true }
+        expiresAt: { type: string, format: date-time, nullable: true }
+    APIScope:
+      type: string
+      enum:
+        - admin:users
+        - admin:events
+        - admin:raviente
+        - admin:content
+        - read:players
+    CourseChange:
+      type: object
+      properties:
+        course: { type: string, example: NBoost }
+        enabled: { type: boolean }
+        rightsBefore: { type: integer, description: Raw rights mask before }
+        rightsAfter: { type: integer, description: Raw rights mask after }
+    AuditEntry:
+      type: object
+      properties:
+        id: { type: integer }
+        createdAt: { type: string, format: date-time }
+        actorId: { type: integer, nullable: true }
+        keyId: { type: integer, nullable: true, description: Null when a session token was used }
+        action: { type: string, example: start event }
+        target: { type: string, example: "type=festa" }
+        detail: { type: string }
+        remote: { type: string, description: Client address }
+
     AdminUser:
       type: object
       properties:
@@ -813,6 +1711,7 @@ components:
               default: { description: Value when the file does not set it (absent for secrets) }
               set: { type: boolean, description: The file sets this option itself }
               pending: { type: boolean, description: Saved but not yet loaded by the running server }
+              hotReload: { type: boolean, description: A PATCH applies this option without a restart, so it is never pending after one }
     ContentReload:
       type: object
       properties:
@@ -822,6 +1721,43 @@ components:
           items: { $ref: "#/components/schemas/ContentResult" }
         error: { type: string, description: Present on 422 }
         message: { type: string, description: Present on 422 }
+    ShopItem:
+      type: object
+      required: [id, itemId]
+      properties:
+        id: { type: integer, description: Row id, the item hash; immutable }
+        itemId: { type: integer }
+        cost: { type: integer }
+        quantity: { type: integer, description: Given per purchase (default 1) }
+        minHr: { type: integer }
+        minSr: { type: integer }
+        minGr: { type: integer }
+        storeLevel: { type: integer, minimum: 0, maximum: 255 }
+        maxQuantity: { type: integer }
+        roadFloors: { type: integer }
+        roadFatalis: { type: integer }
+    ShopTab:
+      type: object
+      properties:
+        shopType: { type: integer }
+        shopID: { type: integer }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/ShopItem" }
+        maxItemRows: { type: integer, description: The client-side cap (256) }
+        truncated: { type: boolean, description: More rows than the client shows }
+    EventQuest:
+      type: object
+      properties:
+        id: { type: integer }
+        questType: { type: integer }
+        questId: { type: integer }
+        maxPlayers: { type: integer }
+        mark: { type: integer }
+        flags: { type: integer }
+        startTime: { type: string, format: date-time }
+        activeDays: { type: integer, minimum: 0 }
+        inactiveDays: { type: integer, minimum: 0 }
     AdminEvent:
       type: object
       properties:
@@ -843,6 +1779,14 @@ components:
             - invalid_request
             - unauthorized
             - internal_error
+            - not_found
+            - integrity_check_failed
+            - export_disabled
+            - import_denied
+            - rate_limited
+            - channel_not_found
+            - conflict
+            - unavailable
         message:
           type: string
           description: Human-readable error description
@@ -1107,11 +2051,65 @@ components:
         divaActive:
           type: boolean
 
-    ExportData:
+    SaveExport:
       type: object
-      required: [character]
+      required: [manifest, character]
       properties:
+        manifest: { $ref: "#/components/schemas/SaveExportManifest" }
         character:
           type: object
           additionalProperties: true
-          description: Full character database row as key-value pairs
+          description: Full character database row; bytea columns are base64 strings
+
+    SaveExportManifest:
+      type: object
+      required: [format, exportedAt, clientMode, characterId]
+      properties:
+        format: { type: string, const: erupe-save-export/1 }
+        exportedAt: { type: string, format: date-time }
+        clientMode:
+          type: string
+          description: ClientMode of the exporting server; the destination must match
+        serverVersion: { type: string }
+        characterId: { type: integer }
+        name: { type: string }
+
+    ImportToken:
+      type: object
+      required: [import_token, expires_at]
+      properties:
+        import_token:
+          type: string
+          description: Single-use token, consumed by POST /v2/characters/{id}/import
+        expires_at: { type: string, format: date-time }
+
+    Player:
+      type: object
+      required: [charId, name, channelId, channelPort, playtime]
+      properties:
+        charId: { type: integer }
+        name: { type: string }
+        stageId: { type: string, description: Current stage, omitted when not in one }
+        channelId: { type: integer }
+        channelPort: { type: integer }
+        playtime: { type: integer, format: uint32, description: Seconds played }
+
+    RavienteState:
+      type: object
+      required: [channelId, channelPort, players, started, multiplier]
+      properties:
+        channelId: { type: integer }
+        channelPort: { type: integer }
+        globalId: { type: string }
+        semaphore: { type: string }
+        players: { type: integer, description: Players signed up for the siege }
+        started: { type: boolean }
+        multiplier: { type: number, description: Damage multiplier applied during the siege }
+        postTime: { type: integer, format: uint32, description: Unix timestamp }
+        startTime: { type: integer, format: uint32, description: Unix timestamp }
+
+    RavienteRequest:
+      type: object
+      properties:
+        channel: { type: integer, description: Channel port; 0 or omitted = auto-select }
+        force: { type: boolean, description: stop only; reset even with players signed up }

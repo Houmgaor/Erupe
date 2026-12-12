@@ -2,7 +2,12 @@ package channelserver
 
 import (
 	"bytes"
+	"database/sql/driver"
 	"encoding/json"
+	"fmt"
+	"strings"
+
+	"erupe-ce/common/stringsupport"
 )
 
 // LocalizedString is a JSON field that unmarshals from either a plain string
@@ -16,10 +21,10 @@ import (
 // content (quest text, scenario strings, mail templates, ...) per session
 // without breaking any existing single-language JSON file.
 //
-// Encoding note: strings that end up on the wire as Shift-JIS (quest text,
-// scenario strings) are encoded through stringsupport.UTF8ToSJIS, which
+// Encoding note: strings that end up on the wire as CP932 (quest text,
+// scenario strings) are encoded through stringsupport.UTF8ToCP932, which
 // transliterates Latin-extended characters commonly used in European languages
-// (é→e, ñ→n, ß→ss, œ→oe, ...) to ASCII. Characters with neither a Shift-JIS nor
+// (é→e, ñ→n, ß→ss, œ→oe, ...) to ASCII. Characters with neither a CP932 nor
 // an ASCII equivalent are dropped. Authors can therefore write French/Spanish/
 // German text naturally, but accents will not be visible in-game because the
 // Frontier client font has no accented Latin glyphs.
@@ -38,6 +43,36 @@ type LocalizedString struct {
 // is available from the source file.
 func NewLocalizedPlain(s string) LocalizedString {
 	return LocalizedString{plain: s}
+}
+
+// NewLocalizedMap wraps a language map (same shape as the JSON object form).
+// Used by tests and by callers building values in memory.
+func NewLocalizedMap(values map[string]string) LocalizedString {
+	return LocalizedString{values: values}
+}
+
+// Lengths returns the wire length in bytes of the given fallback language and
+// the longest form of the value (a short code such as "jp"; see Resolve).
+// Callers that write a length-prefixed string use it to reject a value that
+// does not fit the prefix, instead of letting it overflow into the next field.
+func (l LocalizedString) Lengths(fallback string) (fallbackLen, maxLen int) {
+	fallbackLen = wireLength(l.Resolve(fallback))
+	if l.values == nil {
+		return fallbackLen, fallbackLen
+	}
+	maxLen = fallbackLen
+	for lang := range l.values {
+		if n := wireLength(l.Resolve(lang)); n > maxLen {
+			maxLen = n
+		}
+	}
+	return fallbackLen, maxLen
+}
+
+// wireLength is the encoded byte length of a value on the channel wire, where
+// strings are CP932.
+func wireLength(s string) int {
+	return len(stringsupport.UTF8ToCP932(s))
 }
 
 // UnmarshalJSON accepts either a JSON string or a JSON object.
@@ -72,7 +107,7 @@ func (l LocalizedString) MarshalJSON() ([]byte, error) {
 //
 // Returns "" only when nothing is set — callers that need a non-empty value
 // for binary serialization should treat that as an empty quest string, which
-// the existing toShiftJIS encoder already accepts.
+// the existing toCP932 encoder already accepts.
 func (l LocalizedString) Resolve(lang string) string {
 	if l.values == nil {
 		return l.plain
@@ -100,4 +135,51 @@ func (l LocalizedString) Resolve(lang string) string {
 // than a plain string). Mostly useful for tests and tooling.
 func (l LocalizedString) IsLocalized() bool {
 	return l.values != nil
+}
+
+// Scan implements sql.Scanner for database text columns. A value that looks
+// like a JSON object is read as a language map (that is how content files
+// store localized text); anything else is a plain single-language string, so
+// existing rows keep working unchanged.
+func (l *LocalizedString) Scan(value any) error {
+	switch v := value.(type) {
+	case nil:
+		l.plain, l.values = "", nil
+		return nil
+	case string:
+		return l.scanText(v)
+	case []byte:
+		return l.scanText(string(v))
+	default:
+		return fmt.Errorf("localized string: cannot scan %T", value)
+	}
+}
+
+func (l *LocalizedString) scanText(s string) error {
+	trimmed := strings.TrimSpace(s)
+	if strings.HasPrefix(trimmed, "{") {
+		var values map[string]string
+		// Only a valid string map is treated as localized text. A plain
+		// string that happens to start with "{" falls back to itself.
+		if err := json.Unmarshal([]byte(trimmed), &values); err == nil && values != nil {
+			l.plain, l.values = "", values
+			return nil
+		}
+	}
+	l.plain, l.values = s, nil
+	return nil
+}
+
+// Value implements driver.Valuer: a language map is written back as JSON text,
+// a plain string as-is. This lets repository code store and read the same
+// column without knowing which form it holds.
+func (l LocalizedString) Value() (driver.Value, error) {
+	if l.values != nil {
+		b, err := json.Marshal(l.values)
+		if err != nil {
+			return nil, err
+		}
+		return string(b), nil
+	}
+	return l.plain, nil
 }

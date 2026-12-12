@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 
 	cfg "erupe-ce/config"
 
@@ -19,9 +20,10 @@ import (
 
 // The config editor: GET and PATCH /v2/admin/config read and change the
 // config file Erupe loaded at start. Changes are written to disk (the
-// previous file kept as <name>.bak) and apply at the next restart; each
-// option reports whether the file on disk differs from what the running
-// server loaded. Secret options are write-only.
+// previous file kept as <name>.bak) and, for the options in hotReloadFields,
+// apply at once; every other option waits for a restart. Each option reports
+// whether the file on disk differs from what the running server loaded.
+// Secret options are write-only.
 
 //go:embed admin.html
 var adminHTML []byte
@@ -41,6 +43,9 @@ type ConfigFieldState struct {
 	Default interface{} `json:"default,omitempty"` // value when the file does not set it (omitted for secrets)
 	Set     bool        `json:"set"`               // the file sets this option itself
 	Pending bool        `json:"pending"`           // saved on disk but not yet loaded by the running server
+	// HotReload marks an option a PATCH applies without a restart; such an
+	// option is never reported as pending, because it already took effect.
+	HotReload bool `json:"hotReload,omitempty"`
 }
 
 // ConfigState is the GET /v2/admin/config payload.
@@ -102,6 +107,13 @@ func (s *APIServer) configState(path string, data []byte) ConfigState {
 	for _, f := range cfg.Fields() {
 		fs := ConfigFieldState{Field: f, Set: st.Editable && cfg.HasKey(data, f.Key)}
 		if onDisk != nil && running != nil {
+			// The comparison against FileData is the judge, for every option:
+			// a change applied through the API is written to FileData by
+			// applyHotReload, so it is not pending, while a file edited by
+			// hand behind the API's back is, even for a hot-reloadable
+			// option -- nothing re-reads the file, so it really does wait
+			// for a restart.
+			fs.HotReload = isHotReloadable(f.Key) && !f.Secret
 			fs.Pending = !reflect.DeepEqual(f.ValueOf(onDisk), f.ValueOf(running))
 			st.Pending = st.Pending || fs.Pending
 		}
@@ -116,6 +128,42 @@ func (s *APIServer) configState(path string, data []byte) ConfigState {
 		st.Fields = append(st.Fields, fs)
 	}
 	return st
+}
+
+// hotReloadKey is the mutex that guards the options in hotReloadFields. It
+// is a package variable on purpose: API servers built without one (tests,
+// embedders) share it rather than gain a field every caller must remember to
+// initialise. It is separate from APIServer.configMu, which serialises edits
+// to the config file, so a sign-in holding a read lock never blocks on a
+// slow write.
+var hotReloadKey sync.RWMutex
+
+// hotReloadFields lists the options whose change takes effect without a
+// restart, and how. The rule is not "cheap to read": it is "nothing has
+// cached the old value". LoginNotices qualifies because every read copies it
+// out of the shared *config.Config at request time (sign-in in
+// server/signserver, the launcher payload in server/api), so one assignment
+// under configMu is enough for the next player who logs in to see it.
+//
+// Everything else changes memory laid out at start — listeners, pool sizes,
+// the derived RealClientMode — or is read by goroutines that would have to
+// re-read it under a lock nobody takes yet. Writing a fake "applied" for
+// those would be worse than a wait: an operator would believe a port changed.
+var hotReloadFields = map[string]func(c *cfg.Config, raw json.RawMessage) error{
+	"LoginNotices": func(c *cfg.Config, raw json.RawMessage) error {
+		var notices []string
+		if err := json.Unmarshal(raw, &notices); err != nil {
+			return err
+		}
+		c.LoginNotices = notices
+		return nil
+	},
+}
+
+// isHotReloadable reports whether key applies without a restart.
+func isHotReloadable(key string) bool {
+	_, ok := hotReloadFields[key]
+	return ok
 }
 
 // AdminGetConfig handles GET /v2/admin/config.
@@ -133,7 +181,10 @@ func (s *APIServer) AdminGetConfig(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal_error", "Cannot read the config file")
 		return
 	}
-	writeJSON(w, http.StatusOK, s.configState(path, data))
+	hotReloadKey.RLock()
+	st := s.configState(path, data)
+	hotReloadKey.RUnlock()
+	writeJSON(w, http.StatusOK, st)
 }
 
 // AdminPatchConfig handles PATCH /v2/admin/config: validates every change,
@@ -218,8 +269,59 @@ func (s *APIServer) AdminPatchConfig(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal_error", "Cannot write the config file")
 		return
 	}
-	s.audit(r, "edit config", append([]zap.Field{zap.String("file", path)}, changed...)...)
-	writeJSON(w, http.StatusOK, s.configState(path, out))
+	hotReloadKey.Lock()
+	applied, applyErr := s.applyHotReload(set, unset, out)
+	st := s.configState(path, out)
+	hotReloadKey.Unlock()
+	if applyErr != nil {
+		s.logger.Error("Admin: config written but hot reload failed",
+			zap.String("file", path), zap.Error(applyErr))
+		writeError(w, http.StatusInternalServerError, "hot_reload_failed",
+			"Saving worked, but applying LoginNotices failed; the next restart will load them")
+		return
+	}
+	fields := append([]zap.Field{zap.String("file", path)}, changed...)
+	if len(applied) > 0 {
+		fields = append(fields, zap.Strings("applied", applied))
+	}
+	s.audit(r, "edit config", fields...)
+	writeJSON(w, http.StatusOK, st)
+}
+
+// applyHotReload applies the hot-reloadable keys of a validated patch to the
+// running config and records them in FileData, so the next GET does not
+// report them pending: a file edited by hand would legitimately show pending
+// until a restart, but a change applied here has already taken effect.
+// LoginNotices is an array, so unsetting it means the empty list rather than
+// nil: the field is served by a copy, which must stay a usable slice.
+// The caller holds configMu and hotReloadKey for writing.
+func (s *APIServer) applyHotReload(set map[string]json.RawMessage, unset []string, newFile []byte) ([]string, error) {
+	var applied []string
+	for key, raw := range set {
+		fn, ok := hotReloadFields[key]
+		if !ok {
+			continue
+		}
+		if err := fn(s.erupeConfig, raw); err != nil {
+			return applied, fmt.Errorf("%s: %w", key, err)
+		}
+		applied = append(applied, key)
+	}
+	for _, key := range unset {
+		if _, ok := hotReloadFields[key]; !ok {
+			continue
+		}
+		if err := hotReloadFields[key](s.erupeConfig, json.RawMessage("[]")); err != nil {
+			return applied, fmt.Errorf("%s: %w", key, err)
+		}
+		applied = append(applied, key)
+	}
+	if len(applied) > 0 {
+		// The running config now matches the file, so FileData must say so.
+		s.erupeConfig.FileData = newFile
+		s.logger.Info("Applied config changes without a restart", zap.Strings("options", applied))
+	}
+	return applied, nil
 }
 
 // writeConfigFile keeps the previous contents as <path>.bak, then replaces

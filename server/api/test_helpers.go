@@ -16,6 +16,19 @@ func NewTestLogger(t *testing.T) *zap.Logger {
 	return logger
 }
 
+// NewExportTestConfig is NewTestConfig with the player save export enabled,
+// for tests that exercise ExportSave/IssueImportToken.
+func NewExportTestConfig() *cfg.Config {
+	c := NewTestConfig()
+	c.SavedataExport = cfg.SavedataExportOptions{
+		Enabled:         true,
+		TokenTTL:        3600,
+		MaxExportsPerHr: 6,
+		MaxTokensPerHr:  6,
+	}
+	return c
+}
+
 // NewTestConfig creates a default test configuration
 func NewTestConfig() *cfg.Config {
 	return &cfg.Config{

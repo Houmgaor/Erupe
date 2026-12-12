@@ -82,6 +82,9 @@ type Config struct {
 	PatchServerFile           string   // File patch server override
 	DeleteOnSaveCorruption    bool     // Attempts to save corrupted data will flag the save for deletion
 	DisableSaveIntegrityCheck bool     // Skip SHA-256 hash verification on load (needed for cross-server save transfers)
+	SavedataExport            SavedataExportOptions
+	SessionActions            SessionActionsOptions
+	Prometheus                PrometheusOptions
 	ClientMode                string
 	RealClientMode            Mode   `mapstructure:"-"` // Derived from ClientMode
 	QuestCacheExpiry          int    // Number of seconds to keep quest data cached
@@ -211,6 +214,48 @@ type SaveDumpOptions struct {
 	OutputDir  string
 }
 
+// SavedataExportOptions governs the player-facing character export
+// (GET /v2/characters/{id}/export) and the self-service import token
+// (POST /v2/characters/{id}/import-token). Downloading gains more than the
+// usual launcher window can leak, hence the dedicated rate limits.
+// SessionActionsOptions controls the operator actions that change a live
+// session (#53 phase 3). They are reachable through /v2/admin as well as the
+// in-game commands, so each one has its own switch: an operator API key should
+// not be able to teleport players on a server that never intended to allow it.
+//
+// The dangerous two are off by default. KeyQuest and Teleport also only ever
+// reach an operator-scoped credential: see AdminMiddleware.
+type SessionActionsOptions struct {
+	// Enabled turns on all offline session actions (kick, stage reload,
+	// courses). When false, /v2/admin/session/* answers 403 and the in-game
+	// commands keep their own Commands[].Enabled switches.
+	Enabled bool
+	// AllowKeyQuest exposes KQF override (equivalent to the in-game `kqf set`
+	// command). Off by default: it changes what the client believes about its
+	// own progress, and a mistyped value can desynchronise the save.
+	AllowKeyQuest bool
+	// AllowTeleport exposes stage teleportation (equivalent to the in-game
+	// `tele` command). Off by default, like the command itself.
+	AllowTeleport bool
+}
+
+// PrometheusOptions controls the metrics endpoint (#53 phase 4).
+//
+// /metrics is scraped without a token because Prometheus cannot follow an OAuth
+// refresh; the switch is therefore the only gate. Leave it off, or put the API
+// port behind a reverse-proxy allow-list for /metrics, if it is reachable from
+// outside the host.
+type PrometheusOptions struct {
+	Enabled bool
+}
+
+type SavedataExportOptions struct {
+	Enabled         bool // Serve save exports to players at all
+	TokenTTL        int  // Validity of a self-service import token, in seconds (default 3600)
+	MaxExportsPerHr int  // Full exports allowed per user per hour, 0 = unlimited
+	MaxTokensPerHr  int  // Import tokens issued per user per hour, 0 = unlimited
+}
+
 type ScreenshotsOptions struct {
 	Enabled       bool
 	Host          string // Destination for screenshots uploaded to BBS
@@ -317,6 +362,17 @@ type Discord struct {
 	Enabled      bool
 	BotToken     string
 	RelayChannel DiscordRelay
+	// AdminAPIKey is a scoped operator API key (erupe_…) the administration
+	// slash commands use. Empty disables them. Create it with
+	// `erupe-cli key create --name discord --scope read:players ...`.
+	AdminAPIKey string
+	// AdminAPIURL is the base URL of the operator API for those commands.
+	// Empty means http://127.0.0.1:<API.Port> when the API runs in this process.
+	AdminAPIURL string
+	// AdminRoleIDs are Discord role IDs allowed to run the admin commands.
+	// Empty means no one: the API key still applies its own scopes, but a leak
+	// of the key alone is not enough to act.
+	AdminRoleIDs []string
 }
 
 type DiscordRelay struct {
@@ -424,7 +480,7 @@ type EntranceServerInfo struct {
 	Type        uint8  // Server type. 0=?, 1=open, 2=cities, 3=newbie, 4=bar
 	Season      uint8  // Server activity. 0 = green, 1 = orange, 2 = blue
 	Recommended uint8  // Something to do with server recommendation on 0, 3, and 5.
-	Name        string // Server name, 66 byte null terminated Shift-JIS(JP) or Big5(TW).
+	Name        string // Server name, 66 bytes, null terminated, encoded as CP932 (see stringsupport.UTF8ToCP932).
 	Description string // Server description
 	// 4096(PC, PS3/PS4)?, 8258(PC, PS3/PS4)?, 8192 == nothing?
 	// THIS ONLY EXISTS IF Binary8Header.type == "SV2", NOT "SVR"!
@@ -488,6 +544,14 @@ func registerDefaults(v *viper.Viper) {
 	v.SetDefault("SaveDumps", SaveDumpOptions{
 		Enabled:   true,
 		OutputDir: "save-backups",
+	})
+
+	// SavedataExport: off by default, operators opt in.
+	v.SetDefault("SavedataExport", SavedataExportOptions{
+		Enabled:         false,
+		TokenTTL:        3600,
+		MaxExportsPerHr: 6,
+		MaxTokensPerHr:  6,
 	})
 
 	// Screenshots
@@ -562,6 +626,19 @@ func registerDefaults(v *viper.Viper) {
 	// zero out ManifestURL (same reasoning as DebugOptions/GameplayOptions).
 	v.SetDefault("BinSync.Enabled", false)
 	v.SetDefault("BinSync.ManifestURL", "")
+
+	// Discord administration commands are off until an operator issues a key.
+	v.SetDefault("Discord.AdminAPIKey", "")
+	v.SetDefault("Discord.AdminAPIURL", "")
+	v.SetDefault("Discord.AdminRoleIDs", []string{})
+
+	// Metrics are off unless scraped from inside a trusted network.
+	v.SetDefault("Prometheus.Enabled", false)
+
+	// Session actions: the two risky ones stay off unless the operator says so.
+	v.SetDefault("SessionActions.Enabled", true)
+	v.SetDefault("SessionActions.AllowKeyQuest", false)
+	v.SetDefault("SessionActions.AllowTeleport", false)
 
 	// Commands (whole-struct default — replaced entirely if user provides any)
 	v.SetDefault("Commands", []Command{

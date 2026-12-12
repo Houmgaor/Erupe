@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,10 +11,12 @@ import (
 	"strings"
 	"time"
 
+	"erupe-ce/server/channelserver"
 	"erupe-ce/server/migrations"
 
 	"github.com/gorilla/mux"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -49,43 +52,202 @@ func (s *APIServer) AdminMiddleware(next http.Handler) http.Handler {
 // Shared with the routing tests so both see the same table.
 func (s *APIServer) registerAdminRoutes(v2 *mux.Router) {
 	admin := v2.PathPrefix("/admin").Subrouter()
-	admin.Use(s.AuthMiddleware, s.AdminMiddleware)
+	// Metrics wrap auth too, so a scrape shows 401 storms as well as handler
+	// time.
+	admin.Use(s.metricsMiddleware, s.AuthMiddleware, s.AdminMiddleware)
 
-	admin.HandleFunc("/users", s.AdminSearchUsers).Methods("GET")
-	admin.HandleFunc("/users/{id:[0-9]+}", s.AdminGetUser).Methods("GET")
-	admin.HandleFunc("/users/{id:[0-9]+}", s.AdminUpdateUser).Methods("PATCH")
-	admin.HandleFunc("/users/{id:[0-9]+}/password", s.AdminSetPassword).Methods("POST")
-	admin.HandleFunc("/users/{id:[0-9]+}/ban", s.AdminBan).Methods("POST")
-	admin.HandleFunc("/users/{id:[0-9]+}/ban", s.AdminUnban).Methods("DELETE")
+	// Routes are scoped so that a key only reaches what it was issued for
+	// (see scopes.go). Session tokens are unaffected: RequireScope lets them
+	// through and AdminMiddleware's operator check is the only gate.
+	users := admin.PathPrefix("").Subrouter()
+	users.Use(s.RequireScope(ScopeAdminUsers))
+	users.HandleFunc("/users", s.AdminSearchUsers).Methods("GET")
+	users.HandleFunc("/users/{id:[0-9]+}", s.AdminGetUser).Methods("GET")
+	users.HandleFunc("/users/{id:[0-9]+}", s.AdminUpdateUser).Methods("PATCH")
+	users.HandleFunc("/users/{id:[0-9]+}/password", s.AdminSetPassword).Methods("POST")
+	users.HandleFunc("/users/{id:[0-9]+}/ban", s.AdminBan).Methods("POST")
+	users.HandleFunc("/users/{id:[0-9]+}/ban", s.AdminUnban).Methods("DELETE")
 
-	admin.HandleFunc("/notices", s.AdminListNotices).Methods("GET")
-	admin.HandleFunc("/notices", s.AdminCreateNotice).Methods("POST")
-	admin.HandleFunc("/notices/{id:[0-9]+}", s.AdminDeleteNotice).Methods("DELETE")
+	users.HandleFunc("/notices", s.AdminListNotices).Methods("GET")
+	users.HandleFunc("/notices", s.AdminCreateNotice).Methods("POST")
+	users.HandleFunc("/notices/{id:[0-9]+}", s.AdminDeleteNotice).Methods("DELETE")
 
-	admin.HandleFunc("/distributions", s.AdminListDistributions).Methods("GET")
-	admin.HandleFunc("/distributions", s.AdminCreateDistribution).Methods("POST")
-	admin.HandleFunc("/distributions/{id:[0-9]+}", s.AdminGetDistribution).Methods("GET")
-	admin.HandleFunc("/distributions/{id:[0-9]+}", s.AdminDeleteDistribution).Methods("DELETE")
+	users.HandleFunc("/distributions", s.AdminListDistributions).Methods("GET")
+	users.HandleFunc("/distributions", s.AdminCreateDistribution).Methods("POST")
+	users.HandleFunc("/distributions/{id:[0-9]+}", s.AdminGetDistribution).Methods("GET")
+	users.HandleFunc("/distributions/{id:[0-9]+}", s.AdminDeleteDistribution).Methods("DELETE")
 
-	admin.HandleFunc("/events", s.AdminListEvents).Methods("GET")
-	admin.HandleFunc("/events/{type}", s.AdminStartEvent).Methods("PUT")
-	admin.HandleFunc("/events/{type}", s.AdminStopEvent).Methods("DELETE")
+	users.HandleFunc("/api-keys", s.AdminListAPIKeys).Methods("GET")
+	users.HandleFunc("/api-keys", s.AdminCreateAPIKey).Methods("POST")
+	users.HandleFunc("/api-keys/{id:[0-9]+}", s.AdminDeleteAPIKey).Methods("DELETE")
 
-	admin.HandleFunc("/players", s.AdminListPlayers).Methods("GET")
-	admin.HandleFunc("/raviente", s.AdminRaviente).Methods("GET")
-	admin.HandleFunc("/raviente/start", s.AdminStartRaviente).Methods("PUT", "POST")
-	admin.HandleFunc("/raviente/stop", s.AdminStopRaviente).Methods("DELETE", "POST")
+	users.HandleFunc("/audit", s.AdminListAudit).Methods("GET")
 
-	admin.HandleFunc("/content/reload", s.AdminReloadContent).Methods("POST")
+	users.HandleFunc("/config", s.AdminGetConfig).Methods("GET")
+	users.HandleFunc("/config", s.AdminPatchConfig).Methods("PATCH")
 
-	admin.HandleFunc("/config", s.AdminGetConfig).Methods("GET")
-	admin.HandleFunc("/config", s.AdminPatchConfig).Methods("PATCH")
+	events := admin.PathPrefix("").Subrouter()
+	events.Use(s.RequireScope(ScopeAdminEvents))
+	events.HandleFunc("/events", s.AdminListEvents).Methods("GET")
+	events.HandleFunc("/events/{type}", s.AdminStartEvent).Methods("PUT")
+	events.HandleFunc("/events/{type}", s.AdminStopEvent).Methods("DELETE")
+
+	// read:players is enough for the live views, so a monitoring key can be
+	// issued without any admin scope.
+	live := admin.PathPrefix("").Subrouter()
+	live.Use(s.RequireScope(ScopeReadPlayers))
+	live.HandleFunc("/players", s.AdminListPlayers).Methods("GET")
+	live.HandleFunc("/raviente", s.AdminRaviente).Methods("GET")
+	// Server-sent events (#53 phase 4). fetch-based streaming: see stream.go
+	// for why there is no query-parameter ticket.
+	live.HandleFunc("/stream", s.AdminStream).Methods("GET")
+
+	// Session actions (#53 phase 3). Mounted under read:players because they
+	// all start from a live player, but every one of them is listed in
+	// sessionActionRoutes, which the audit trail and the scope tests share.
+	//
+	// The two destructive ones (key quest, teleport) additionally require
+	// admin:users: a monitoring key must never reach them, even when the
+	// operator enabled them for the server.
+	actions := admin.PathPrefix("").Subrouter()
+	actions.Use(
+		s.RequireScope(ScopeReadPlayers),
+		s.sessionActionsEnabled,
+	)
+	actions.HandleFunc("/players/{charID:[0-9]+}/kick", s.AdminKickPlayer).Methods("POST")
+	actions.HandleFunc("/channels/{port:[0-9]+}/reload", s.AdminReloadStage).Methods("POST")
+	actions.HandleFunc("/users/{id:[0-9]+}/courses", s.AdminSetCourse).Methods("POST")
+
+	risky := admin.PathPrefix("").Subrouter()
+	risky.Use(
+		s.RequireScope(ScopeAdminUsers),
+		s.sessionActionsEnabled,
+	)
+	risky.HandleFunc("/characters/{id:[0-9]+}/keyquest", s.AdminSetKeyQuest).Methods("PUT")
+	risky.HandleFunc("/players/{charID:[0-9]+}/teleport", s.AdminTeleportPlayer).Methods("POST")
+
+	ravi := admin.PathPrefix("").Subrouter()
+	ravi.Use(s.RequireScope(ScopeAdminRaviente))
+	ravi.HandleFunc("/raviente/start", s.AdminStartRaviente).Methods("PUT", "POST")
+	ravi.HandleFunc("/raviente/stop", s.AdminStopRaviente).Methods("DELETE", "POST")
+
+	content := admin.PathPrefix("").Subrouter()
+	content.Use(s.RequireScope(ScopeAdminContent))
+	content.HandleFunc("/content/reload", s.AdminReloadContent).Methods("POST")
+
+	// Shop and event-quest editing (#16). Same scope as a content reload
+	// because it is the same job one row at a time: an operator who may
+	// rewrite a content file may change what it would have said.
+	content.HandleFunc("/shops/{shopType:[0-9]+}/{shopID:[0-9]+}", s.AdminListShop).Methods("GET")
+	content.HandleFunc("/shops/{shopType:[0-9]+}/{shopID:[0-9]+}", s.AdminCreateShopItem).Methods("POST")
+	content.HandleFunc("/shops/{shopType:[0-9]+}/{shopID:[0-9]+}/{id:[0-9]+}", s.AdminUpdateShopItem).Methods("PATCH")
+	content.HandleFunc("/shops/{shopType:[0-9]+}/{shopID:[0-9]+}/{id:[0-9]+}", s.AdminDeleteShopItem).Methods("DELETE")
+
+	content.HandleFunc("/event-quests", s.AdminListEventQuests).Methods("GET")
+	content.HandleFunc("/event-quests/reset", s.AdminResetEventQuests).Methods("POST")
+	content.HandleFunc("/event-quests/{id:[0-9]+}", s.AdminUpdateEventQuest).Methods("PATCH")
 }
 
-// audit logs a mutation with the operator who made it.
+// sessionActionsEnabled answers 403 when the operator switched session actions
+// off entirely (SessionActions.Enabled). Session tokens are not exempt: this
+// is a server capability, not a scope.
+func (s *APIServer) sessionActionsEnabled(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.erupeConfig != nil && !s.erupeConfig.SessionActions.Enabled {
+			writeError(w, http.StatusForbidden, "forbidden",
+				"Session actions are disabled by server configuration (SessionActions.Enabled)")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// audit records a mutation with the operator who made it: in the server log,
+// and in the persistent admin_audit table read by GET /v2/admin/audit. Logging
+// alone was not enough to answer "who kicked this player yesterday" once the
+// logs rotated.
+//
+// The zap fields are kept for the log line, and the first scalar fields also
+// go into the table's target/detail columns. Never pass a secret (password,
+// token) as a field.
 func (s *APIServer) audit(r *http.Request, action string, fields ...zap.Field) {
-	opID, _ := UserIDFromContext(r.Context())
-	s.logger.Info("Admin: "+action, append([]zap.Field{zap.Uint32("operator", opID)}, fields...)...)
+	opID, hasOp := UserIDFromContext(r.Context())
+	keyID, hasKey := APIKeyIDFromContext(r.Context())
+
+	logFields := make([]zap.Field, 0, len(fields)+2)
+	logFields = append(logFields, zap.Uint32("operator", opID))
+	logFields = append(logFields, fields...)
+	if hasKey {
+		logFields = append(logFields, zap.Int("apiKey", keyID))
+	}
+	s.logger.Info("Admin: "+action, logFields...)
+
+	if s.auditRepo == nil {
+		return
+	}
+	entry := AuditEntry{
+		Action: action,
+		Target: auditTarget(fields),
+		Detail: auditDetail(fields),
+		Remote: requestRemote(r),
+	}
+	if hasOp {
+		entry.ActorID = &opID
+	}
+	if hasKey {
+		entry.KeyID = &keyID
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Second)
+	defer cancel()
+	if err := s.auditRepo.Record(ctx, entry); err != nil {
+		s.logger.Warn("Admin: audit record failed", zap.String("action", action), zap.Error(err))
+	}
+}
+
+// auditTarget renders the first zap field as the audited target, e.g. the
+// user id or the notice id.
+func auditTarget(fields []zapcore.Field) string {
+	for _, f := range fields {
+		if v, ok := zapFieldScalar(f); ok {
+			return f.Key + "=" + v
+		}
+	}
+	return ""
+}
+
+// auditDetail renders the remaining scalar fields as a compact summary.
+func auditDetail(fields []zapcore.Field) string {
+	parts := make([]string, 0, len(fields))
+	for i, f := range fields {
+		if i == 0 {
+			continue
+		}
+		if v, ok := zapFieldScalar(f); ok {
+			parts = append(parts, f.Key+"="+v)
+		}
+	}
+	return strings.Join(parts, " ")
+}
+
+// zapFieldScalar renders the scalar zap field kinds the audit uses. Anything
+// else (objects, errors) is left to the log line.
+func zapFieldScalar(f zapcore.Field) (string, bool) {
+	switch f.Type {
+	case zapcore.Int64Type:
+		return strconv.FormatInt(f.Integer, 10), true
+	case zapcore.Uint64Type:
+		return strconv.FormatUint(uint64(f.Integer), 10), true
+	case zapcore.Float64Type:
+		return fmt.Sprint(f.Interface), true
+	case zapcore.BoolType:
+		return strconv.FormatBool(f.Integer != 0), true
+	case zapcore.StringType:
+		if f.String == "" {
+			return "", false
+		}
+		return f.String, true
+	}
+	return "", false
 }
 
 func writeJSON(w http.ResponseWriter, status int, v interface{}) {
@@ -340,10 +502,45 @@ func (s *APIServer) AdminDeleteNotice(w http.ResponseWriter, r *http.Request) {
 // ── Distributions ────────────────────────────────────────────────────────────
 
 // AdminDistribution is a distribution with its items, used for both the
-// create request and the detail response.
+// create request and the detail response. EventName and Description accept a
+// plain string or a {"jp": "…", "fr": "…"} language map; responses are
+// resolved to the server language.
 type AdminDistribution struct {
 	DistributionRow
 	Items []DistributionItemRow `json:"items"`
+}
+
+// UnmarshalJSON decodes a distribution request into DistributionRow. The
+// embedded struct is flattened into the same JSON object as Items.
+func (d *AdminDistribution) UnmarshalJSON(data []byte) error {
+	var p struct {
+		DistributionRow
+		Items []DistributionItemRow `json:"items"`
+	}
+	if err := json.Unmarshal(data, &p); err != nil {
+		return err
+	}
+	d.DistributionRow = p.DistributionRow
+	d.Items = p.Items
+	return nil
+}
+
+// adminLanguage is the language the API resolves stored text maps against:
+// the configured server language, so a response carries what players see by
+// default.
+func (s *APIServer) adminLanguage() string {
+	if s.erupeConfig == nil {
+		return ""
+	}
+	return s.erupeConfig.Language
+}
+
+// writeDistribution writes a distribution with its text resolved, so a
+// language map stored in the row does not leak into the API as raw JSON.
+func (s *APIServer) writeDistribution(w http.ResponseWriter, status int, d AdminDistribution) {
+	d.EventName = channelserver.NewLocalizedPlain(d.EventName.Resolve(s.adminLanguage()))
+	d.Description = channelserver.NewLocalizedPlain(d.Description.Resolve(s.adminLanguage()))
+	writeJSON(w, status, d)
 }
 
 // AdminListDistributions handles GET /v2/admin/distributions.
@@ -353,6 +550,10 @@ func (s *APIServer) AdminListDistributions(w http.ResponseWriter, r *http.Reques
 		s.logger.Error("Admin: list distributions failed", zap.Error(err))
 		writeError(w, http.StatusInternalServerError, "internal_error", "Internal server error")
 		return
+	}
+	for i := range rows {
+		rows[i].EventName = channelserver.NewLocalizedPlain(rows[i].EventName.Resolve(s.adminLanguage()))
+		rows[i].Description = channelserver.NewLocalizedPlain(rows[i].Description.Resolve(s.adminLanguage()))
 	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{"distributions": rows})
 }
@@ -383,7 +584,7 @@ func (s *APIServer) AdminGetDistribution(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusInternalServerError, "internal_error", "Internal server error")
 		return
 	}
-	writeJSON(w, http.StatusOK, AdminDistribution{DistributionRow: *found, Items: items})
+	s.writeDistribution(w, http.StatusOK, AdminDistribution{DistributionRow: *found, Items: items})
 }
 
 // AdminCreateDistribution handles POST /v2/admin/distributions.
@@ -402,11 +603,21 @@ func (s *APIServer) AdminCreateDistribution(w http.ResponseWriter, r *http.Reque
 			return
 		}
 	}
-	if body.EventName == "" {
-		body.EventName = "GM Gift!"
+	if body.EventName.Resolve("") == "" {
+		body.EventName = channelserver.NewLocalizedPlain("GM Gift!")
 	}
-	if body.Description == "" {
-		body.Description = "~C05You received a gift!"
+	if body.Description.Resolve("") == "" {
+		body.Description = channelserver.NewLocalizedPlain("~C05You received a gift!")
+	}
+	// The channel server writes both as uint16-length strings; a longer
+	// value would spill into the next field and corrupt the packet.
+	if _, maxLen := body.EventName.Lengths(s.adminLanguage()); maxLen+1 > 0xFFFF {
+		writeError(w, http.StatusBadRequest, "too_long", "Event name too long")
+		return
+	}
+	if _, maxLen := body.Description.Lengths(s.adminLanguage()); maxLen+1 > 0xFFFF {
+		writeError(w, http.StatusBadRequest, "too_long", "Description too long")
+		return
 	}
 	if body.TimesAcceptable <= 0 {
 		body.TimesAcceptable = 1
@@ -418,9 +629,9 @@ func (s *APIServer) AdminCreateDistribution(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	s.audit(r, "create distribution", zap.Int("distribution", id),
-		zap.String("name", body.EventName), zap.Int("items", len(body.Items)))
+		zap.String("name", body.EventName.Resolve(s.adminLanguage())), zap.Int("items", len(body.Items)))
 	body.ID = id
-	writeJSON(w, http.StatusCreated, body)
+	s.writeDistribution(w, http.StatusCreated, body)
 }
 
 // AdminDeleteDistribution handles DELETE /v2/admin/distributions/{id}.

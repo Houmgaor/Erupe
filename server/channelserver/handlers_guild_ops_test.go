@@ -627,7 +627,7 @@ func TestHandleRenamePugi_Pugi1(t *testing.T) {
 	s := createMockSession(100, srv)
 
 	bf := byteframe.NewByteFrame()
-	nameBytes := stringsupport.UTF8ToSJIS("TestPugi")
+	nameBytes := stringsupport.UTF8ToCP932("TestPugi")
 	bf.WriteBytes(nameBytes)
 	bf.WriteUint8(0) // null terminator
 	_, _ = bf.Seek(0, 0)
@@ -645,7 +645,7 @@ func TestHandleRenamePugi_Pugi2(t *testing.T) {
 	s := createMockSession(100, srv)
 
 	bf := byteframe.NewByteFrame()
-	nameBytes := stringsupport.UTF8ToSJIS("Pugi2")
+	nameBytes := stringsupport.UTF8ToCP932("Pugi2")
 	bf.WriteBytes(nameBytes)
 	bf.WriteUint8(0)
 	_, _ = bf.Seek(0, 0)
@@ -663,7 +663,7 @@ func TestHandleRenamePugi_Pugi3Default(t *testing.T) {
 	s := createMockSession(100, srv)
 
 	bf := byteframe.NewByteFrame()
-	nameBytes := stringsupport.UTF8ToSJIS("Pugi3")
+	nameBytes := stringsupport.UTF8ToCP932("Pugi3")
 	bf.WriteBytes(nameBytes)
 	bf.WriteUint8(0)
 	_, _ = bf.Seek(0, 0)

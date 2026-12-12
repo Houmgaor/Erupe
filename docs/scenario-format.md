@@ -78,8 +78,8 @@ Used for structured text chunks containing named strings with metadata.
 
 ```
 [MetadataSize bytes: opaque metadata block]
-[null-terminated Shift-JIS string #1]
-[null-terminated Shift-JIS string #2]
+[null-terminated CP932 string #1]
+[null-terminated CP932 string #2]
 ...
 [0xFF end-of-strings sentinel]
 ```
@@ -101,7 +101,7 @@ Client parser (`FUN_1080d310` in `mhfo-hd.dll`) extracts only m[0]–m[6]; field
 | m[1] | MainID | Matches the `S` field of the filename |
 | m[2] | 0x0000 | Always zero; used as offset to string 0 (i.e., strings section start = str0 start) |
 | m[3–4] | 0x0000 | Reserved / always zero; not used by client |
-| m[5] | str0_len | Byte length of string 0 in Shift-JIS including the null terminator; used as offset to string 1 |
+| m[5] | str0_len | Byte length of string 0 in CP932 including the null terminator; used as offset to string 1 |
 | m[6] | SceneRef | `MainID` when CategoryID=0; `0xFFFF` (−1 as s16) when CategoryID≠0 — stored in client struct as signed short; purpose unclear |
 | m[7] | 0x0000 | Not read by client parser |
 | m[8] | 0x0005 | Not read by client parser; constant whose purpose is unknown |
@@ -144,7 +144,7 @@ The metadata is preserved verbatim in JSON as a base64 blob so that clients rece
 Used for episode listings. Each entry is:
 
 ```
-{u8 index}{null-terminated Shift-JIS string}
+{u8 index}{null-terminated CP932 string}
 ```
 
 Entries are sequential with no separator. Null bytes between entries are ignored during parsing.
@@ -153,7 +153,7 @@ Entries are sequential with no separator. Null bytes between entries are ignored
 
 Chunks with flags 0x10 (chunk1) and 0x20 (chunk2) are JKR-compressed blobs. The JKR header (magic `0x1A524B4A`) appears at the start of the chunk data.
 
-The decompressed content contains metadata bytes interleaved with null-terminated Shift-JIS strings, but the detailed format is not yet fully documented. These chunks are stored as opaque base64 blobs in the JSON format and served to the client unchanged.
+The decompressed content contains metadata bytes interleaved with null-terminated CP932 strings, but the detailed format is not yet fully documented. These chunks are stored as opaque base64 blobs in the JSON format and served to the client unchanged.
 
 ## JSON Format (for `.json` scenario files)
 
@@ -212,7 +212,7 @@ Example with both chunk0 and chunk1:
 **Key fields:**
 
 - `metadata`: Base64-encoded opaque blob. Copy from `ParseScenarioBinary` output. For new scenarios with zero-filled metadata, use a base64 string of the right number of zero bytes.
-- `strings`: UTF-8 text. The compiler converts to Shift-JIS on the wire.
+- `strings`: UTF-8 text. The compiler converts to CP932 on the wire.
 - `chunk2.data`: Raw JKR-compressed bytes, base64-encoded. Copy from the original `.bin` file.
 
 ## JKR Compression

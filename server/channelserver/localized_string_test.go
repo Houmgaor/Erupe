@@ -147,3 +147,54 @@ func TestNewLocalizedPlain(t *testing.T) {
 		t.Errorf("Resolve = %q, want %q", got, "hello")
 	}
 }
+
+func TestLocalizedString_Scan(t *testing.T) {
+	cases := []struct {
+		name string
+		raw  any
+		lang string
+		want string
+	}{
+		{"plain", "Test", "fr", "Test"},
+		{"json map", `{"jp":"テスト","fr":"Test"}`, "fr", "Test"},
+		{"json bytes", []byte(`{"en":"Test"}`), "en", "Test"},
+		{"nil", nil, "fr", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var l LocalizedString
+			if err := l.Scan(tc.raw); err != nil {
+				t.Fatalf("Scan(%v): %v", tc.raw, err)
+			}
+			if got := l.Resolve(tc.lang); got != tc.want {
+				t.Errorf("Resolve(%q) = %q, want %q", tc.lang, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestLocalizedString_Value(t *testing.T) {
+	var l LocalizedString
+	if err := json.Unmarshal([]byte(`{"jp":"テスト","fr":"Test"}`), &l); err != nil {
+		t.Fatal(err)
+	}
+	v, err := l.Value()
+	if err != nil {
+		t.Fatalf("Value: %v", err)
+	}
+	s, ok := v.(string)
+	if !ok {
+		t.Fatalf("Value returned %T, want string", v)
+	}
+	// encoding/json sorts map keys.
+	if want := `{"fr":"Test","jp":"テスト"}`; s != want {
+		t.Errorf("Value = %q, want %q", s, want)
+	}
+	var back LocalizedString
+	if err := back.Scan(s); err != nil {
+		t.Fatalf("Scan(Value()): %v", err)
+	}
+	if got := back.Resolve("fr"); got != "Test" {
+		t.Errorf("round-tripped Resolve(fr) = %q, want Test", got)
+	}
+}

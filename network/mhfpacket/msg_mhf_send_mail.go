@@ -35,8 +35,8 @@ func (m *MsgMhfSendMail) Parse(bf *byteframe.ByteFrame, ctx *clientctx.ClientCon
 	bf.ReadUint16() // Zeroed
 	m.Quantity = bf.ReadUint16()
 	m.ItemID = bf.ReadUint16()
-	m.Subject = stringsupport.SJISToUTF8Lossy(bf.ReadNullTerminatedBytes())
-	m.Body = stringsupport.SJISToUTF8Lossy(bf.ReadNullTerminatedBytes())
+	m.Subject = stringsupport.CP932ToUTF8Lossy(bf.ReadNullTerminatedBytes())
+	m.Body = stringsupport.CP932ToUTF8Lossy(bf.ReadNullTerminatedBytes())
 	return nil
 }
 

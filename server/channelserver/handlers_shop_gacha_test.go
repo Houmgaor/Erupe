@@ -165,7 +165,7 @@ func TestGachaStruct(t *testing.T) {
 		ID:           1,
 		MinGR:        100,
 		MinHR:        999,
-		Name:         "Test Gacha",
+		Name:         NewLocalizedPlain("Test Gacha"),
 		URLBanner:    "http://example.com/banner.png",
 		URLFeature:   "http://example.com/feature.png",
 		URLThumbnail: "http://example.com/thumb.png",
@@ -178,8 +178,8 @@ func TestGachaStruct(t *testing.T) {
 	if gacha.ID != 1 {
 		t.Errorf("ID = %d, want 1", gacha.ID)
 	}
-	if gacha.Name != "Test Gacha" {
-		t.Errorf("Name = %s, want Test Gacha", gacha.Name)
+	if got := gacha.Name.Resolve(""); got != "Test Gacha" {
+		t.Errorf("Name = %s, want Test Gacha", got)
 	}
 	if !gacha.Wide {
 		t.Error("Wide should be true")

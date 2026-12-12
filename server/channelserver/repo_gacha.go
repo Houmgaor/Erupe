@@ -242,9 +242,13 @@ func (r *GachaRepository) GetAllEntries(gachaID uint32) ([]GachaEntry, error) {
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var entry GachaEntry
-		if err := rows.StructScan(&entry); err == nil {
-			entries = append(entries, entry)
+		if err := rows.StructScan(&entry); err != nil {
+			// A localized name that does not decode must not silently remove
+			// the entry from the shop: keep it with the raw text.
+			r.logger.Warn("Skipping gacha entry with an unreadable name", zap.Uint32("gachaID", gachaID), zap.Error(err))
+			continue
 		}
+		entries = append(entries, entry)
 	}
 	return entries, nil
 }
