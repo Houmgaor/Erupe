@@ -12,10 +12,16 @@ import (
 	"golang.org/x/text/transform"
 )
 
-// UTF8ToSJIS encodes a UTF-8 string to Shift-JIS bytes. Characters Shift-JIS
-// cannot represent are first transliterated to ASCII where possible (é→e,
-// œ→oe, «→"), and any remaining unrepresentable runes are dropped. This keeps
-// non-Japanese server text readable instead of losing accented letters.
+// UTF8ToSJIS encodes a UTF-8 string to the Japanese encoding the game client
+// expects. Despite the name, that encoding is CP932 (Windows-31J): the
+// japanese.ShiftJIS codec from x/text is CP932 with an older name, which is
+// what the client needs for extension characters such as ① (0x8740), ⅰ (0xEEEF)
+// or 髙 (0xEEE0) that plain Shift-JIS cannot encode.
+//
+// Characters CP932 cannot represent are first transliterated to ASCII where
+// possible (é→e, œ→oe, «→"), and any remaining unrepresentable runes are
+// dropped. This keeps non-Japanese server text readable instead of losing
+// accented letters.
 func UTF8ToSJIS(x string) []byte {
 	e := japanese.ShiftJIS.NewEncoder()
 	xt, _, err := transform.String(e, x)
