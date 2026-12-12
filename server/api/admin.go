@@ -203,10 +203,11 @@ func (s *APIServer) audit(r *http.Request, action string, fields ...zap.Field) {
 	if s.auditRepo == nil {
 		return
 	}
+	target, detail := auditFields(fields)
 	entry := AuditEntry{
 		Action: action,
-		Target: auditTarget(fields),
-		Detail: auditDetail(fields),
+		Target: target,
+		Detail: detail,
 		Remote: requestRemote(r),
 	}
 	if hasOp {
@@ -222,50 +223,51 @@ func (s *APIServer) audit(r *http.Request, action string, fields ...zap.Field) {
 	}
 }
 
-// auditTarget renders the first zap field as the audited target, e.g. the
-// user id or the notice id.
-func auditTarget(fields []zapcore.Field) string {
-	for _, f := range fields {
-		if v, ok := zapFieldScalar(f); ok {
-			return f.Key + "=" + v
-		}
-	}
-	return ""
-}
-
-// auditDetail renders the remaining scalar fields as a compact summary.
-func auditDetail(fields []zapcore.Field) string {
+// auditFields renders the first scalar zap field as the audited target (e.g.
+// the user id or the notice id) and the remaining scalar fields as a compact
+// detail summary.
+func auditFields(fields []zapcore.Field) (target, detail string) {
 	parts := make([]string, 0, len(fields))
-	for i, f := range fields {
-		if i == 0 {
+	for _, f := range fields {
+		v, ok := zapFieldScalar(f)
+		if !ok {
 			continue
 		}
-		if v, ok := zapFieldScalar(f); ok {
-			parts = append(parts, f.Key+"="+v)
+		if target == "" {
+			target = f.Key + "=" + v
+			continue
 		}
+		parts = append(parts, f.Key+"="+v)
 	}
-	return strings.Join(parts, " ")
+	return target, strings.Join(parts, " ")
 }
 
-// zapFieldScalar renders the scalar zap field kinds the audit uses. Anything
-// else (objects, errors) is left to the log line.
+// zapFieldScalar renders a scalar zap field (any integer or float width,
+// bool, string, time, duration, stringer). Anything else (objects, arrays,
+// errors) is left to the log line.
 func zapFieldScalar(f zapcore.Field) (string, bool) {
 	switch f.Type {
-	case zapcore.Int64Type:
-		return strconv.FormatInt(f.Integer, 10), true
-	case zapcore.Uint64Type:
-		return strconv.FormatUint(uint64(f.Integer), 10), true
-	case zapcore.Float64Type:
-		return fmt.Sprint(f.Interface), true
-	case zapcore.BoolType:
-		return strconv.FormatBool(f.Integer != 0), true
-	case zapcore.StringType:
-		if f.String == "" {
-			return "", false
-		}
-		return f.String, true
+	case zapcore.ErrorType, zapcore.ObjectMarshalerType, zapcore.ArrayMarshalerType,
+		zapcore.InlineMarshalerType, zapcore.ReflectType, zapcore.NamespaceType,
+		zapcore.SkipType, zapcore.BinaryType:
+		return "", false
 	}
-	return "", false
+	enc := zapcore.NewMapObjectEncoder()
+	f.AddTo(enc)
+	v, ok := enc.Fields[f.Key]
+	if !ok {
+		return "", false
+	}
+	switch x := v.(type) {
+	case string:
+		return x, x != ""
+	case time.Time:
+		return x.UTC().Format(time.RFC3339), true
+	case time.Duration:
+		return x.String(), true
+	default:
+		return fmt.Sprint(x), true
+	}
 }
 
 func writeJSON(w http.ResponseWriter, status int, v interface{}) {

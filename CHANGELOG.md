@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `Mode.String()` was off by one (G1 printed "G2") and panicked on ZZ; out-of-range modes now print `Mode(n)`.
+- Diva defense interception points were never saved or read: the queries used `guild_characters.char_id` instead of `character_id`.
+- Rookie/return guilds: `AddMember` used an `ON CONFLICT` target with no matching constraint, so nobody could join; the leaderless guilds were also invisible to `GetByID`/`GetByCharID`/`ListAll`. Joining while in another guild is now refused.
+- `OperateGuild` sent two ACKs for the avoid-leadership actions; RP donations are capped at the character's balance instead of wrapping the unsigned counter.
+- The guild Partnya list panicked for a guildless character, and offered cats still on their treasure-hunt cooldown while withholding the rested ones.
+- `SetCourse` on an alias-less numeric slot (e.g. "13") panicked for an online character; such a slot is now refused as disabled.
+- Sign-session `Validate` with token id 0 bound two arguments to a one-placeholder query and always failed.
+- Admin audit dropped `Uint32`/`Uint8`/`Time` fields (the target user id among them) and rendered floats as `<nil>`; the target is no longer repeated in the detail.
+- Screenshot upload always answered 500 for a new token (the path check required the file to exist), a missing screenshot answered 200 with an empty body instead of 404, and a relative `OutputDir` such as `./shots` could loop forever in the path check.
+- `nullcomp` returned `(nil, nil)` for input shorter than its 16-byte header, so `ImportSave` accepted a truncated savedata; it is now an error.
 - `GET /api/ss/bbs/{id}` matched its token pattern unanchored and without the early return, so a punctuated id (`a.b`, `abc-def`) was answered 400 while still serving `a.b.jpg` from the screenshot directory; the token is now matched whole and a refused one stops there.
 
 ### Changed

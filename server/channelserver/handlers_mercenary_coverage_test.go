@@ -364,8 +364,10 @@ func TestCovC_EnumerateAiroulist(t *testing.T) {
 	server.guildRepo = &mockGuildRepo{guild: &Guild{ID: 3}}
 	server.mercenaryRepo = &mockMercenaryRepo{
 		catUsages: []GuildHuntCatUsage{
-			// Start long ago, so start+cooldown is before now: cat 2 is banned.
-			{CatsUsed: "2", Start: time.Now().Add(-24 * time.Hour)},
+			// Cat 2 left 10s ago: still in its 60s cooldown, so it is banned.
+			{CatsUsed: "2", Start: TimeAdjusted().Add(-10 * time.Second)},
+			// Cat 1 left a day ago: its cooldown is over, so it is offered.
+			{CatsUsed: "1", Start: TimeAdjusted().Add(-24 * time.Hour)},
 		},
 		guildAirou: [][]byte{
 			nil,          // skipped: empty
@@ -415,6 +417,7 @@ func TestCovC_GetGuildAirouList_Errors(t *testing.T) {
 		merc  *mockMercenaryRepo
 	}{
 		{"guild error", &mockGuildRepo{getErr: errNotFound}, &mockMercenaryRepo{}},
+		{"no guild", &mockGuildRepo{}, &mockMercenaryRepo{}},
 		{"usage error", &mockGuildRepo{guild: &Guild{ID: 1}}, &mockMercenaryRepo{catUsagesErr: errNotFound}},
 		{"airou error", &mockGuildRepo{guild: &Guild{ID: 1}}, &mockMercenaryRepo{guildAirouErr: errNotFound}},
 	}

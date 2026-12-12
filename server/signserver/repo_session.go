@@ -26,11 +26,13 @@ func (r *SignSessionRepository) RegisterPSN(psnID, token string) (uint32, error)
 
 func (r *SignSessionRepository) Validate(token string, tokenID uint32) (bool, error) {
 	query := `SELECT count(*) FROM sign_sessions WHERE token = $1`
+	args := []any{token}
 	if tokenID > 0 {
 		query += ` AND id = $2`
+		args = append(args, tokenID)
 	}
 	var exists int
-	err := r.db.QueryRow(query, token, tokenID).Scan(&exists)
+	err := r.db.QueryRow(query, args...).Scan(&exists)
 	if err != nil {
 		return false, err
 	}

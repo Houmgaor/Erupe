@@ -175,6 +175,12 @@ func TestCovC_SetCourse_LiveSession(t *testing.T) {
 		t.Error("disabled course must not be written")
 	}
 
+	// A numeric slot without an alias cannot be enabled in the config: it is
+	// refused instead of panicking on the missing alias.
+	if _, err := reg.SetCourse(77, "13", true); !errors.Is(err, gamecontrol.ErrCourseDisabled) {
+		t.Fatalf("alias-less slot: %v", err)
+	}
+
 	c.erupeConfig.Courses = []cfg.Course{{Name: "NBoost", Enabled: true}}
 	got, err := reg.SetCourse(77, "NBoost", true)
 	if err != nil {

@@ -61,8 +61,13 @@ var versionStrings = []string{"S1.0", "S1.5", "S2.0", "S2.5", "S3.0", "S3.5", "S
 	"S8.0", "S8.5", "S9.0", "S10", "FW.1", "FW.2", "FW.3", "FW.4", "FW.5", "G1", "G2", "G3", "G3.1", "G3.2", "GG", "G5",
 	"G5.1", "G5.2", "G6", "G6.1", "G7", "G8", "G8.1", "G9", "G9.1", "G10", "G10.1", "Z1", "Z2", "ZZ"}
 
+// String returns the version name, e.g. "ZZ". Modes start at 1 (S1 = iota + 1)
+// while versionStrings is 0-indexed; an out-of-range Mode yields "Mode(n)".
 func (m Mode) String() string {
-	return versionStrings[m]
+	if m < S1 || int(m) > len(versionStrings) {
+		return fmt.Sprintf("Mode(%d)", int(m))
+	}
+	return versionStrings[m-1]
 }
 
 // Config holds the global server-wide config.

@@ -240,6 +240,8 @@ func TestCovD_ImportSaveBranches(t *testing.T) {
 		{"no token", "/v2/characters/5/import", `{"character":{}}`, &mockAPICharacterRepo{}, 400, "missing_token"},
 		{"bad blob", "/v2/characters/5/import", `{"import_token":"t","character":{"partner":"!!!"}}`, &mockAPICharacterRepo{}, 400, "partner"},
 		{"denied", "/v2/characters/5/import", `{"import_token":"t","character":{}}`, &mockAPICharacterRepo{importSaveErr: errCovD}, 403, "import_denied"},
+		// A savedata shorter than the nullcomp header is truncated: refused.
+		{"truncated savedata", "/v2/characters/5/import", `{"import_token":"t","character":{"savedata":"AQID"}}`, &mockAPICharacterRepo{}, 400, "savedata decompression failed"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -371,14 +373,10 @@ func TestCovD_ScreenShotUpload(t *testing.T) {
 	if got := covDScreenshotCode(t, rec); got != "400" {
 		t.Errorf("garbage image: %s", got)
 	}
-	// Success. verifyPath resolves symlinks, so it only accepts a file that
-	// already exists: the upload overwrites a placeholder here (see the
-	// report: a fresh token currently always answers 500).
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "abc123.jpg"), nil, 0o600); err != nil {
-		t.Fatal(err)
+	// Success with a fresh token: the output directory and the file do not
+	// exist yet and are both created.
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("output dir should not exist yet: %v", err)
 	}
 	rec = httptest.NewRecorder()
 	s.ScreenShot(rec, covDScreenshotRequest(t, "abc123", covDJPEG(t)))
@@ -401,9 +399,8 @@ func TestCovD_ScreenShotUpload(t *testing.T) {
 	}
 	rec = httptest.NewRecorder()
 	newTestRouter(s).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/ss/bbs/missing", nil))
-	// A missing file fails verifyPath and serves nothing (no image). The
-	// status is currently 200 with an empty body rather than 404.
-	if rec.Body.Len() != 0 || rec.Header().Get("Content-Type") == "image/jpeg" {
+	// A missing file answers 404 and serves no image.
+	if rec.Code != http.StatusNotFound || rec.Header().Get("Content-Type") == "image/jpeg" {
 		t.Fatalf("serve missing: %d %q", rec.Code, rec.Header().Get("Content-Type"))
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"go.uber.org/zap"
 )
@@ -144,6 +145,38 @@ func TestVerifyPath(t *testing.T) {
 				t.Errorf("verifyPath() result = %s does not start with trustedRoot = %s", result, tt.trustedRoot)
 			}
 		})
+	}
+}
+
+func TestVerifyPathNewFileAndRelativeRoot(t *testing.T) {
+	tmp := t.TempDir()
+	// A file that does not exist yet, in a directory that does not exist yet,
+	// is accepted (an upload verifies the path it is about to create).
+	root := filepath.Join(tmp, "shots")
+	if _, err := verifyPath(filepath.Join(root, "new.jpg"), root, zap.NewNop()); err != nil {
+		t.Errorf("new file under missing root: %v", err)
+	}
+	if _, err := verifyPath(filepath.Join(root, "..", "escape.jpg"), root, zap.NewNop()); err == nil {
+		t.Error("traversal out of a missing root must be refused")
+	}
+
+	// A relative root spelled with "./" used to loop forever in inTrustedRoot.
+	t.Chdir(tmp)
+	done := make(chan error, 1)
+	go func() {
+		_, err := verifyPath(filepath.Join("./shots", "a.jpg"), "./shots", zap.NewNop())
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Errorf("relative root: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("verifyPath did not return for a relative root")
+	}
+	if err := inTrustedRoot("a/b.jpg", "elsewhere"); err == nil {
+		t.Error("relative path outside root must be refused")
 	}
 }
 

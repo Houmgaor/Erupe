@@ -635,22 +635,21 @@ func (s *APIServer) ScreenShotGet(w http.ResponseWriter, r *http.Request) {
 
 	if err != nil {
 		s.logger.Warn("Screenshot path verification failed", zap.Error(err))
-	} else {
-		s.logger.Debug("Screenshot canonical path", zap.String("path", result))
+		http.Error(w, "Image not found", http.StatusNotFound)
+		return
+	}
+	s.logger.Debug("Screenshot canonical path", zap.String("path", result))
 
-		file, err := os.Open(result)
-		if err != nil {
-			http.Error(w, "Image not found", http.StatusNotFound)
-			return
-		}
-		defer func() { _ = file.Close() }()
-		// Set content type header to image/jpeg
-		w.Header().Set("Content-Type", "image/jpeg")
-		// Copy the image content to the response writer
-		if _, err := io.Copy(w, file); err != nil {
-			http.Error(w, "Unable to send image", http.StatusInternalServerError)
-			return
-		}
+	file, err := os.Open(result)
+	if err != nil {
+		http.Error(w, "Image not found", http.StatusNotFound)
+		return
+	}
+	defer func() { _ = file.Close() }()
+	w.Header().Set("Content-Type", "image/jpeg")
+	if _, err := io.Copy(w, file); err != nil {
+		http.Error(w, "Unable to send image", http.StatusInternalServerError)
+		return
 	}
 }
 
@@ -702,15 +701,15 @@ func (s *APIServer) ScreenShot(w http.ResponseWriter, r *http.Request) {
 	}
 
 	safePath := s.erupeConfig.Screenshots.OutputDir
-	path := filepath.Join(safePath, fmt.Sprintf("%s.jpg", token))
-	verified, err := verifyPath(path, safePath, s.logger)
-	if err != nil {
+	if err := os.MkdirAll(safePath, os.ModePerm); err != nil {
+		s.logger.Error("Error writing screenshot, could not create folder", zap.Error(err))
 		writeResult("500")
 		return
 	}
 
-	if err := os.MkdirAll(safePath, os.ModePerm); err != nil {
-		s.logger.Error("Error writing screenshot, could not create folder", zap.Error(err))
+	path := filepath.Join(safePath, fmt.Sprintf("%s.jpg", token))
+	verified, err := verifyPath(path, safePath, s.logger)
+	if err != nil {
 		writeResult("500")
 		return
 	}

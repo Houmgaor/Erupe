@@ -17,7 +17,7 @@ func covBOpsFixture() (*Server, *covBGuildRepo) {
 	repo.membership = &GuildMember{GuildID: 10, CharID: 1, IsLeader: true, OrderIndex: 1}
 	charMock := newMockCharacterRepo()
 	charMock.loadSaveDataID = 1
-	charMock.loadSaveDataNew = true
+	charMock.loadSaveDataData = covBSaveWithRP(100)
 	charMock.loadSaveDataName = "Donor"
 	server.charRepo = charMock
 	server.mailRepo = &mockMailRepo{}
@@ -25,15 +25,19 @@ func covBOpsFixture() (*Server, *covBGuildRepo) {
 	return server, repo
 }
 
-// covBDrain empties the session send queue.
-func covBDrain(s *Session) {
-	for {
-		select {
-		case <-s.sendPackets:
-		default:
-			return
-		}
+// covBSaveWithRP builds a compressed ZZ save blob holding the given RP.
+func covBSaveWithRP(rp uint16) []byte {
+	save := &CharacterSaveData{
+		Mode:       cfg.ZZ,
+		Pointers:   getPointers(cfg.ZZ),
+		decompSave: make([]byte, 150000),
+		RP:         rp,
 	}
+	save.updateSaveDataWithStruct()
+	if err := save.Compress(); err != nil {
+		panic(err)
+	}
+	return save.compSave
 }
 
 func TestCovB_OperateGuild_MembershipError(t *testing.T) {
@@ -233,7 +237,9 @@ func TestCovB_OperateGuild_AvoidLeadership(t *testing.T) {
 		if ack := covBReadAck(t, s); ack.code != 0 {
 			t.Errorf("code = %d", ack.code)
 		}
-		covBDrain(s)
+		if n := len(s.sendPackets); n != 0 {
+			t.Errorf("%d extra packet(s) after the ACK, want exactly one ACK", n)
+		}
 		if len(repo.savedMembers) != 1 || repo.savedMembers[0].AvoidLeadership != tc.want {
 			t.Errorf("saved members = %+v, want avoid=%v", repo.savedMembers, tc.want)
 		}
@@ -297,8 +303,34 @@ func TestCovB_DonateRP_RoomReset(t *testing.T) {
 	if repo.addedRoomRP != 0 {
 		t.Error("AddRoomRP must not be called on reset")
 	}
-	// Only 5 RP (30-25) is deducted from the fresh character's 0 RP balance.
-	if got := binary.BigEndian.Uint16(out[2:4]); got != 0xFFFB {
-		t.Errorf("remaining RP = %d", got)
+	// Only 5 RP (30-25) is deducted from the character's 100 RP balance.
+	if got := binary.BigEndian.Uint16(out[2:4]); got != 95 {
+		t.Errorf("remaining RP = %d, want 95", got)
+	}
+}
+
+func TestCovB_DonateRP_ClampedToBalance(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		balance uint16
+		ask     uint16
+		want    uint16
+	}{
+		{"more than held", 7, 50, 7},
+		{"nothing held", 0, 50, 0},
+		{"within balance", 100, 30, 30},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server, repo := covBOpsFixture()
+			server.charRepo.(*mockCharacterRepo).loadSaveDataData = covBSaveWithRP(tc.balance)
+			s := createMockSession(1, server)
+			out := handleDonateRP(s, tc.ask, repo.guild, 0)
+			if repo.rankRP != tc.want {
+				t.Errorf("rank RP donated = %d, want %d", repo.rankRP, tc.want)
+			}
+			if got := binary.BigEndian.Uint16(out[2:4]); got != tc.balance-tc.want {
+				t.Errorf("remaining RP = %d, want %d", got, tc.balance-tc.want)
+			}
+		})
 	}
 }

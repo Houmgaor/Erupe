@@ -1,6 +1,7 @@
 package channelserver
 
 import (
+	"errors"
 	"fmt"
 	"testing"
 
@@ -182,15 +183,49 @@ func TestCovB_RepoGuild_AddMember(t *testing.T) {
 	}
 
 	if err := repo.AddMember(guildID, c1); err != nil {
-		// Known bug: the ON CONFLICT (guild_id, character_id) target has no
-		// matching unique constraint (only character_id is unique).
-		t.Skipf("AddMember fails against the current schema: %v", err)
+		t.Fatalf("AddMember: %v", err)
 	}
 	if err := repo.AddMember(guildID, c2); err != nil {
 		t.Fatalf("AddMember: %v", err)
 	}
+	// Re-entering the same guild is a no-op.
+	if err := repo.AddMember(guildID, c1); err != nil {
+		t.Fatalf("AddMember (again): %v", err)
+	}
 	members, err := repo.GetMembers(guildID, false)
 	if err != nil || len(members) != 2 {
 		t.Fatalf("members = %d, %v", len(members), err)
+	}
+
+	// A member of another guild is refused rather than silently kept.
+	other, err := repo.FindOrCreateReturnGuild(1, "Rookie %d")
+	if err != nil {
+		t.Fatalf("FindOrCreateReturnGuild(rookie): %v", err)
+	}
+	if err := repo.AddMember(other, c1); !errors.Is(err, ErrAlreadyInOtherGuild) {
+		t.Errorf("AddMember(other guild) = %v, want ErrAlreadyInOtherGuild", err)
+	}
+
+	// The leaderless return guild is visible to the lookups.
+	g, err := repo.GetByID(guildID)
+	if err != nil || g == nil {
+		t.Fatalf("GetByID(return guild) = %+v, %v", g, err)
+	}
+	if g.Name != "Return 1" || g.LeaderName != "" || g.MemberCount != 2 {
+		t.Errorf("return guild = name %q leader %q members %d", g.Name, g.LeaderName, g.MemberCount)
+	}
+	if g, err := repo.GetByCharID(c2); err != nil || g == nil || g.ID != guildID {
+		t.Errorf("GetByCharID(member) = %+v, %v; want guild %d", g, err, guildID)
+	}
+	all, err := repo.ListAll()
+	if err != nil {
+		t.Fatalf("ListAll: %v", err)
+	}
+	found := false
+	for _, lg := range all {
+		found = found || lg.ID == guildID
+	}
+	if !found {
+		t.Errorf("ListAll does not include the return guild")
 	}
 }

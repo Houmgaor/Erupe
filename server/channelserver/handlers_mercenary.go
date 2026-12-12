@@ -402,7 +402,7 @@ func getGuildAirouList(s *Session) []Airou {
 	var guildCats []Airou
 	bannedCats := make(map[uint32]int)
 	guild, err := s.server.guildRepo.GetByCharID(s.charID)
-	if err != nil {
+	if err != nil || guild == nil {
 		return guildCats
 	}
 	usages, err := s.server.mercenaryRepo.GetGuildHuntCatsUsed(s.charID)
@@ -411,8 +411,9 @@ func getGuildAirouList(s *Session) []Airou {
 		return guildCats
 	}
 
+	// A cat sent on a treasure hunt stays unavailable until the cooldown has passed.
 	for _, usage := range usages {
-		if usage.Start.Add(time.Second * time.Duration(s.server.erupeConfig.GameplayOptions.TreasureHuntPartnyaCooldown)).Before(TimeAdjusted()) {
+		if usage.Start.Add(time.Second * time.Duration(s.server.erupeConfig.GameplayOptions.TreasureHuntPartnyaCooldown)).After(TimeAdjusted()) {
 			for i, j := range stringsupport.CSVElems(usage.CatsUsed) {
 				bannedCats[uint32(j)] = i
 			}
