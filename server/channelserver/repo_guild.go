@@ -33,7 +33,7 @@ SELECT
 	sub_motto,
 	created_at,
 	leader_id,
-	c.name AS leader_name,
+	COALESCE(c.name, '') AS leader_name,
 	comment,
 	return_type,
 	COALESCE(pugi_name_1, '') AS pugi_name_1,
@@ -56,8 +56,7 @@ SELECT
 	COALESCE(rp_reset_at, '2000-01-01'::timestamptz) AS rp_reset_at,
 	(SELECT count(1) FROM guild_characters gc WHERE gc.guild_id = g.id) AS member_count
 	FROM guilds g
-	JOIN guild_characters gc ON gc.character_id = leader_id
-	JOIN characters c on leader_id = c.id
+	LEFT JOIN characters c ON c.id = g.leader_id
 `
 
 const guildMembersSelectSQL = `
@@ -243,14 +242,35 @@ func (r *GuildRepository) FindOrCreateReturnGuild(returnType uint8, nameTemplate
 	return guildID, nil
 }
 
-// AddMember inserts a character into a guild's member list.
+// ErrAlreadyInOtherGuild is returned by AddMember when the character already
+// belongs to a different guild (guild_characters is unique on character_id).
+var ErrAlreadyInOtherGuild = errors.New("character already belongs to another guild")
+
+// AddMember inserts a character into a guild's member list. Adding a character
+// that is already a member of the same guild is a no-op; one that belongs to
+// another guild gets ErrAlreadyInOtherGuild.
 func (r *GuildRepository) AddMember(guildID, charID uint32) error {
-	_, err := r.db.Exec(`
+	res, err := r.db.Exec(`
 		INSERT INTO guild_characters (guild_id, character_id, order_index)
 		VALUES ($1, $2, (SELECT COALESCE(MAX(order_index), 0) + 1 FROM guild_characters WHERE guild_id = $1))
-		ON CONFLICT (guild_id, character_id) DO NOTHING
+		ON CONFLICT (character_id) DO NOTHING
 	`, guildID, charID)
-	return err
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n > 0 {
+		return err
+	}
+	var current uint32
+	if err := r.db.QueryRow(
+		`SELECT guild_id FROM guild_characters WHERE character_id = $1`, charID,
+	).Scan(&current); err != nil {
+		return err
+	}
+	if current != guildID {
+		return ErrAlreadyInOtherGuild
+	}
+	return nil
 }
 
 // Save persists guild metadata changes.
