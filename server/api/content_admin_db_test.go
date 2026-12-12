@@ -198,9 +198,11 @@ func TestMailRepoAgainstPostgres(t *testing.T) {
 	restoreUsers := snapshotTable(t, db, "users")
 	restoreChars := snapshotTable(t, db, "characters")
 	restoreMail := snapshotTable(t, db, "mail")
-	t.Cleanup(restoreMail)
-	t.Cleanup(restoreChars)
+	// Cleanups run last-registered first: mail, then characters, then users,
+	// so no foreign key blocks a restore.
 	t.Cleanup(restoreUsers)
+	t.Cleanup(restoreChars)
+	t.Cleanup(restoreMail)
 
 	var userID, charID uint32
 	// A unique account name: another package's tests can restore a snapshot of

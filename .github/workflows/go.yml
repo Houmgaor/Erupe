@@ -67,7 +67,7 @@ jobs:
 
     - name: Check coverage threshold
       # The threshold tracks what the suite actually reaches with the test
-      # database attached (75.2% at the time of writing), a little below it:
+      # database attached (84.6% at the time of writing), a little below it:
       # a floor that catches a regression, not a target to slip under it.
       # Without the database the same run lands around 70%, so a local
       # `go test ./...` without docker-compose.test.yml fails this check by
@@ -75,8 +75,8 @@ jobs:
       run: |
         COVERAGE=$(go tool cover -func=coverage.out | grep '^total:' | awk '{print substr($3, 1, length($3)-1)}')
         echo "Total coverage: ${COVERAGE}%"
-        if [ "$(echo "$COVERAGE < 74" | bc)" -eq 1 ]; then
-          echo "::error::Coverage ${COVERAGE}% is below 74% threshold"
+        if [ "$(echo "$COVERAGE < 82" | bc)" -eq 1 ]; then
+          echo "::error::Coverage ${COVERAGE}% is below 82% threshold"
           exit 1
         fi
 
