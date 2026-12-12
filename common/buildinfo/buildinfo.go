@@ -5,7 +5,7 @@ import "runtime/debug"
 // Version is the Erupe release version. Release builds set it from the git tag
 // with -ldflags "-X erupe-ce/common/buildinfo.Version=<tag>"; the default is
 // bumped by each release-prep commit so source builds stay close.
-var Version = "9.7.0"
+var Version = "9.8.0"
 
 // Commit returns the short git revision the binary was built from, or
 // "unknown" when the build carries no VCS information.
