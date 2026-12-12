@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `golang.org/x/net` 0.64.0 → 0.65.0 (indirect, via discordgo). The audit also confirmed `github.com/lib/pq` v1.12.3 is a genuine upstream release and actively maintained (SCRAM, `pq.As`, `pq.NewConfig`), not a fork; `pq.Array`, `pq.Error` and `pq.QuoteIdentifier` are the only APIs Erupe uses.
+
 - Routing moved from the archived `github.com/gorilla/mux` and `github.com/gorilla/handlers` to the standard library `net/http.ServeMux`, CORS, access-log and recovery middlewares written in `server/api`. `Start()` and the routing tests now build the same route table (`registerRoutes`), so a test cannot pass against a copy the server does not serve. A method mismatch now answers 405 where gorilla answered 404, and the API responds 500 instead of dropping the connection on a handler panic.
 
 - Dependency refresh: `golang.org/x/crypto` 0.54.0 → 0.61.0 and `golang.org/x/text` 0.40.0 → 0.45.0 (with `x/net` 0.64.0 and `x/sys` 0.51.0 pulled in), the only modules that were behind. Build, `go vet`, `go test -race ./...` and `golangci-lint` are clean; no API used by Erupe changed.
