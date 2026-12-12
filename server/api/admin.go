@@ -97,6 +97,30 @@ func (s *APIServer) registerAdminRoutes(v2 *mux.Router) {
 	live.HandleFunc("/players", s.AdminListPlayers).Methods("GET")
 	live.HandleFunc("/raviente", s.AdminRaviente).Methods("GET")
 
+	// Session actions (#53 phase 3). Mounted under read:players because they
+	// all start from a live player, but every one of them is listed in
+	// sessionActionRoutes, which the audit trail and the scope tests share.
+	//
+	// The two destructive ones (key quest, teleport) additionally require
+	// admin:users: a monitoring key must never reach them, even when the
+	// operator enabled them for the server.
+	actions := admin.PathPrefix("").Subrouter()
+	actions.Use(
+		s.RequireScope(ScopeReadPlayers),
+		s.sessionActionsEnabled,
+	)
+	actions.HandleFunc("/players/{charID:[0-9]+}/kick", s.AdminKickPlayer).Methods("POST")
+	actions.HandleFunc("/channels/{port:[0-9]+}/reload", s.AdminReloadStage).Methods("POST")
+	actions.HandleFunc("/users/{id:[0-9]+}/courses", s.AdminSetCourse).Methods("POST")
+
+	risky := admin.PathPrefix("").Subrouter()
+	risky.Use(
+		s.RequireScope(ScopeAdminUsers),
+		s.sessionActionsEnabled,
+	)
+	risky.HandleFunc("/characters/{id:[0-9]+}/keyquest", s.AdminSetKeyQuest).Methods("PUT")
+	risky.HandleFunc("/players/{charID:[0-9]+}/teleport", s.AdminTeleportPlayer).Methods("POST")
+
 	ravi := admin.PathPrefix("").Subrouter()
 	ravi.Use(s.RequireScope(ScopeAdminRaviente))
 	ravi.HandleFunc("/raviente/start", s.AdminStartRaviente).Methods("PUT", "POST")
@@ -105,6 +129,20 @@ func (s *APIServer) registerAdminRoutes(v2 *mux.Router) {
 	content := admin.PathPrefix("").Subrouter()
 	content.Use(s.RequireScope(ScopeAdminContent))
 	content.HandleFunc("/content/reload", s.AdminReloadContent).Methods("POST")
+}
+
+// sessionActionsEnabled answers 403 when the operator switched session actions
+// off entirely (SessionActions.Enabled). Session tokens are not exempt: this
+// is a server capability, not a scope.
+func (s *APIServer) sessionActionsEnabled(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.erupeConfig != nil && !s.erupeConfig.SessionActions.Enabled {
+			writeError(w, http.StatusForbidden, "forbidden",
+				"Session actions are disabled by server configuration (SessionActions.Enabled)")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // audit records a mutation with the operator who made it: in the server log,

@@ -121,12 +121,22 @@ func (s *APIServer) AdminStopRaviente(w http.ResponseWriter, r *http.Request) {
 
 func gameControlStatus(err error) int {
 	switch {
-	case errors.Is(err, gamecontrol.ErrChannelNotFound):
+	case errors.Is(err, gamecontrol.ErrChannelNotFound),
+		errors.Is(err, gamecontrol.ErrPlayerNotFound),
+		errors.Is(err, gamecontrol.ErrStageNotFound),
+		errors.Is(err, gamecontrol.ErrUnknownCourse):
 		return http.StatusNotFound
 	case errors.Is(err, gamecontrol.ErrNoPlayers),
 		errors.Is(err, gamecontrol.ErrAlreadyStarted),
 		errors.Is(err, gamecontrol.ErrPlayersSignedUp):
 		return http.StatusConflict
+	case errors.Is(err, gamecontrol.ErrTeleportDisabled),
+		errors.Is(err, gamecontrol.ErrKeyQuestDisabled),
+		errors.Is(err, gamecontrol.ErrKeyQuestUnsupported),
+		errors.Is(err, gamecontrol.ErrCourseDisabled):
+		return http.StatusForbidden
+	case errors.Is(err, gamecontrol.ErrInvalidKQF):
+		return http.StatusBadRequest
 	default:
 		return http.StatusInternalServerError
 	}
@@ -135,7 +145,11 @@ func gameControlStatus(err error) int {
 func (s *APIServer) writeGameControlError(w http.ResponseWriter, err error, action string) {
 	switch status := gameControlStatus(err); status {
 	case http.StatusNotFound:
-		writeError(w, status, "channel_not_found", err.Error())
+		writeError(w, status, "not_found", err.Error())
+	case http.StatusForbidden:
+		writeError(w, status, "forbidden", err.Error())
+	case http.StatusBadRequest:
+		writeError(w, status, "invalid_request", err.Error())
 	case http.StatusConflict:
 		writeError(w, status, "conflict", err.Error())
 	default:

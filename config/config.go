@@ -83,6 +83,7 @@ type Config struct {
 	DeleteOnSaveCorruption    bool     // Attempts to save corrupted data will flag the save for deletion
 	DisableSaveIntegrityCheck bool     // Skip SHA-256 hash verification on load (needed for cross-server save transfers)
 	SavedataExport            SavedataExportOptions
+	SessionActions            SessionActionsOptions
 	ClientMode                string
 	RealClientMode            Mode   `mapstructure:"-"` // Derived from ClientMode
 	QuestCacheExpiry          int    // Number of seconds to keep quest data cached
@@ -216,6 +217,27 @@ type SaveDumpOptions struct {
 // (GET /v2/characters/{id}/export) and the self-service import token
 // (POST /v2/characters/{id}/import-token). Downloading gains more than the
 // usual launcher window can leak, hence the dedicated rate limits.
+// SessionActionsOptions controls the operator actions that change a live
+// session (#53 phase 3). They are reachable through /v2/admin as well as the
+// in-game commands, so each one has its own switch: an operator API key should
+// not be able to teleport players on a server that never intended to allow it.
+//
+// The dangerous two are off by default. KeyQuest and Teleport also only ever
+// reach an operator-scoped credential: see AdminMiddleware.
+type SessionActionsOptions struct {
+	// Enabled turns on all offline session actions (kick, stage reload,
+	// courses). When false, /v2/admin/session/* answers 403 and the in-game
+	// commands keep their own Commands[].Enabled switches.
+	Enabled bool
+	// AllowKeyQuest exposes KQF override (equivalent to the in-game `kqf set`
+	// command). Off by default: it changes what the client believes about its
+	// own progress, and a mistyped value can desynchronise the save.
+	AllowKeyQuest bool
+	// AllowTeleport exposes stage teleportation (equivalent to the in-game
+	// `tele` command). Off by default, like the command itself.
+	AllowTeleport bool
+}
+
 type SavedataExportOptions struct {
 	Enabled         bool // Serve save exports to players at all
 	TokenTTL        int  // Validity of a self-service import token, in seconds (default 3600)
@@ -582,6 +604,11 @@ func registerDefaults(v *viper.Viper) {
 	// zero out ManifestURL (same reasoning as DebugOptions/GameplayOptions).
 	v.SetDefault("BinSync.Enabled", false)
 	v.SetDefault("BinSync.ManifestURL", "")
+
+	// Session actions: the two risky ones stay off unless the operator says so.
+	v.SetDefault("SessionActions.Enabled", true)
+	v.SetDefault("SessionActions.AllowKeyQuest", false)
+	v.SetDefault("SessionActions.AllowTeleport", false)
 
 	// Commands (whole-struct default — replaced entirely if user provides any)
 	v.SetDefault("Commands", []Command{

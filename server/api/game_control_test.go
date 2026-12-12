@@ -17,6 +17,15 @@ type fakeGameControl struct {
 	startedPort  uint16
 	stoppedPort  uint16
 	stoppedForce bool
+
+	// Session actions (#53 phase 3): see game_control_fake_sessions_test.go.
+	calls       []sessionCall
+	kickErr     error
+	reloadErr   error
+	reloaded    int
+	courseErr   error
+	keyQuestErr error
+	teleportErr error
 }
 
 func (f *fakeGameControl) Players() []gamecontrol.Player { return f.players }
