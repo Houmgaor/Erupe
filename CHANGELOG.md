@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [9.8.0] - 2026-12-12
+
 ### Added
 
 - Self-service character transfer: `GET /v2/characters/{id}/export` now returns a versioned export the player can download themselves (enabled by `SavedataExport.Enabled`, gated by `SavedataExport.MaxExportsPerHr`, refused for unfinished characters, a failing save checksum, or a pending import), and `POST /v2/characters/{id}/import-token` lets the player issue their own one-time import token (`SavedataExport.TokenTTL`, `MaxTokensPerHr`) instead of asking an operator for `saveutil grant-import`.
