@@ -1,7 +1,9 @@
 package channelserver
 
 import (
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/jmoiron/sqlx"
@@ -195,18 +197,22 @@ func (r *DivaRepository) getPrizesByType(prizeType string) ([]DivaPrize, error) 
 }
 
 // GetCharacterInterceptionPoints returns the interception_points JSON map from guild_characters.
+// A character outside any guild has no row and gets an empty map.
 func (r *DivaRepository) GetCharacterInterceptionPoints(characterID uint32) (map[string]int, error) {
 	var raw []byte
 	err := r.db.QueryRow(
-		"SELECT interception_points FROM guild_characters WHERE char_id=$1",
+		"SELECT interception_points FROM guild_characters WHERE character_id=$1",
 		characterID).Scan(&raw)
-	if err != nil {
+	if errors.Is(err, sql.ErrNoRows) {
 		return map[string]int{}, nil
+	}
+	if err != nil {
+		return map[string]int{}, err
 	}
 	result := make(map[string]int)
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &result); err != nil {
-			return map[string]int{}, nil
+			return map[string]int{}, err
 		}
 	}
 	return result, nil
@@ -220,7 +226,7 @@ func (r *DivaRepository) AddInterceptionPoints(characterID uint32, questFileID i
 			$2::text,
 			COALESCE((interception_points->>$2::text)::int, 0) + $3
 		)
-		WHERE char_id=$1`,
+		WHERE character_id=$1`,
 		characterID, questFileID, points)
 	return err
 }

@@ -137,19 +137,30 @@ func TestCovE_DivaRepo_InterceptionPoints(t *testing.T) {
 	cid := CreateTestCharacter(t, db, uid, "covEI")
 	CreateTestGuild(t, db, cid, "covEGuild")
 
-	// Unknown character: the repo swallows lookup errors and returns an empty map.
+	// Guild member with no points yet: empty map, no error.
 	m, err := repo.GetCharacterInterceptionPoints(cid)
 	if err != nil || m == nil || len(m) != 0 {
 		t.Fatalf("GetCharacterInterceptionPoints = %v,%v; want empty map", m, err)
 	}
 
-	// NOTE: the queries reference guild_characters.char_id, but the column is
-	// character_id (see 0001_init.sql), so the UPDATE currently fails.
 	if err := repo.AddInterceptionPoints(cid, 58079, 10); err != nil {
-		t.Skipf("AddInterceptionPoints fails against current schema (known bug): %v", err)
+		t.Fatalf("AddInterceptionPoints: %v", err)
+	}
+	if err := repo.AddInterceptionPoints(cid, 58079, 5); err != nil {
+		t.Fatalf("AddInterceptionPoints (second): %v", err)
+	}
+	if err := repo.AddInterceptionPoints(cid, 58080, 3); err != nil {
+		t.Fatalf("AddInterceptionPoints (other quest): %v", err)
 	}
 	m, err = repo.GetCharacterInterceptionPoints(cid)
-	if err != nil || m["58079"] != 10 {
-		t.Errorf("GetCharacterInterceptionPoints after add = %v,%v", m, err)
+	if err != nil || m["58079"] != 15 || m["58080"] != 3 {
+		t.Errorf("GetCharacterInterceptionPoints after add = %v,%v; want 58079:15 58080:3", m, err)
+	}
+
+	// Character outside any guild: no row, empty map, no error.
+	loner := CreateTestCharacter(t, db, uid, "covELoner")
+	m, err = repo.GetCharacterInterceptionPoints(loner)
+	if err != nil || len(m) != 0 {
+		t.Errorf("GetCharacterInterceptionPoints(guildless) = %v,%v; want empty map", m, err)
 	}
 }
