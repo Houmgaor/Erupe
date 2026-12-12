@@ -7,7 +7,6 @@ import (
 	"erupe-ce/common/mhfcid"
 	"erupe-ce/common/mhfcourse"
 	cfg "erupe-ce/config"
-	"erupe-ce/network"
 	"erupe-ce/network/binpacket"
 	"erupe-ce/network/mhfpacket"
 	"fmt"
@@ -194,62 +193,9 @@ func parseChatCommand(s *Session, command string) {
 		}
 	case commands["Reload"].Prefix:
 		if commands["Reload"].Enabled || s.isOp() {
-			sendServerChatMessage(s, s.I18n().commands.reload)
-			var temp mhfpacket.MHFPacket
-			deleteNotif := byteframe.NewByteFrame()
-			for _, object := range s.stage.objects {
-				if object.ownerCharID == s.charID {
-					continue
-				}
-				temp = &mhfpacket.MsgSysDeleteObject{ObjID: object.id}
-				deleteNotif.WriteUint16(uint16(temp.Opcode()))
-				_ = temp.Build(deleteNotif, s.clientContext)
-			}
-			for _, session := range s.server.sessions {
-				if s == session {
-					continue
-				}
-				temp = &mhfpacket.MsgSysDeleteUser{CharID: session.charID}
-				deleteNotif.WriteUint16(uint16(temp.Opcode()))
-				_ = temp.Build(deleteNotif, s.clientContext)
-			}
-			deleteNotif.WriteUint16(uint16(network.MSG_SYS_END))
-			s.QueueSendNonBlocking(deleteNotif.Data())
-			time.Sleep(500 * time.Millisecond)
-			reloadNotif := byteframe.NewByteFrame()
-			for _, session := range s.server.sessions {
-				if s == session {
-					continue
-				}
-				temp = &mhfpacket.MsgSysInsertUser{CharID: session.charID}
-				reloadNotif.WriteUint16(uint16(temp.Opcode()))
-				_ = temp.Build(reloadNotif, s.clientContext)
-				for i := 0; i < 3; i++ {
-					temp = &mhfpacket.MsgSysNotifyUserBinary{
-						CharID:     session.charID,
-						BinaryType: uint8(i + 1),
-					}
-					reloadNotif.WriteUint16(uint16(temp.Opcode()))
-					_ = temp.Build(reloadNotif, s.clientContext)
-				}
-			}
-			for _, obj := range s.stage.objects {
-				if obj.ownerCharID == s.charID {
-					continue
-				}
-				temp = &mhfpacket.MsgSysDuplicateObject{
-					ObjID:       obj.id,
-					X:           obj.x,
-					Y:           obj.y,
-					Z:           obj.z,
-					Unk0:        0,
-					OwnerCharID: obj.ownerCharID,
-				}
-				reloadNotif.WriteUint16(uint16(temp.Opcode()))
-				_ = temp.Build(reloadNotif, s.clientContext)
-			}
-			reloadNotif.WriteUint16(uint16(network.MSG_SYS_END))
-			s.QueueSendNonBlocking(reloadNotif.Data())
+			// Shared with the operator API's stage reload (#53 phase 3), so the
+			// two never drift apart.
+			reloadStageFor(s)
 		} else {
 			sendDisabledCommandMessage(s, commands["Reload"])
 		}

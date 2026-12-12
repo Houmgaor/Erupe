@@ -73,6 +73,12 @@ Commands:
   event start <festa|diva|vs|mezfes>         Start an event
   event stop <festa|diva|vs|mezfes>          Stop an event
 
+  kick <charID> [--reason TEXT]             Disconnect a player (not a ban)
+  reload-stage [--channel PORT] <stageId>    Re-send the stage to everyone in it
+  course <userID> --name HL [--off]          Toggle a subscription course
+  keyquest <charID> --kqf <32 hex>           Override the key quest (off by default)
+  teleport <charID> --stage <stageId>        Move a player to a stage (off by default)
+
   content reload                             Reload game-data content files
   config show                                Show the editable configuration
   audit [--limit N] [--actor ID]             Read the operator audit trail
@@ -131,6 +137,16 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdEvent(args[1:], stdout, stderr)
 	case "content":
 		return cmdContent(args[1:], stdout, stderr)
+	case "kick":
+		return cmdKick(args[1:], stdout, stderr)
+	case "reload-stage":
+		return cmdReloadStage(args[1:], stdout, stderr)
+	case "course":
+		return cmdCourse(args[1:], stdout, stderr)
+	case "keyquest":
+		return cmdKeyQuest(args[1:], stdout, stderr)
+	case "teleport":
+		return cmdTeleport(args[1:], stdout, stderr)
 	case "config":
 		return cmdConfig(args[1:], stdout, stderr)
 	case "audit":

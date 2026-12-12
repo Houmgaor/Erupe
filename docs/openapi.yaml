@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Erupe API
   description: REST API for the Erupe Monster Hunter Frontier server emulator.
-  version: 2.2.0
+  version: 2.3.0
   license:
     name: MIT
 
@@ -487,6 +487,186 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+
+  /v2/admin/players/{charID}/kick:
+    post:
+      summary: Disconnect a player
+      description: |
+        Closes the player's connection. This is **not** a ban: nothing is
+        persisted and the player can reconnect at once. The reason is recorded
+        in the audit trail and the server log; the client is not told why.
+      operationId: adminKickPlayer
+      tags: [admin, session]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: charID, required: true, schema: { type: integer } }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string, maxLength: 200 }
+      responses:
+        "204": { description: Disconnected }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: Player is not connected, or session actions are disabled
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /v2/admin/channels/{port}/reload:
+    post:
+      summary: Re-send a stage to everyone in it
+      description: |
+        The operator form of the in-game reload command: every session in the
+        stage receives the delete/reinsert sequence that makes its client
+        re-create the other players and objects. Use it to fix an "invisible
+        player" after a stuck load. `port` 0 visits every channel.
+      operationId: adminReloadStage
+      tags: [admin, session]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: port, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [stageId]
+              properties:
+                stageId: { type: string, example: hs_l0u1 }
+      responses:
+        "200":
+          description: Number of sessions reloaded
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  stageId: { type: string }
+                  sessions: { type: integer }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: No stage with that id
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /v2/admin/users/{id}/courses:
+    post:
+      summary: Enable or disable a subscription course
+      description: |
+        Works through the course mapping (aliases such as `HL`, `EX`, `NBoost`,
+        `Rasta`, or a numeric slot), never a raw rights mask. The change is
+        written to the account and pushed to the live session if one exists.
+        A course the operator has not enabled in `Courses` answers 403.
+      operationId: adminSetCourse
+      tags: [admin, session]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer }, description: Account id }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [course]
+              properties:
+                course: { type: string, example: NBoost }
+                enabled: { type: boolean, default: true }
+      responses:
+        "200":
+          description: What changed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CourseChange" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v2/admin/characters/{id}/keyquest:
+    put:
+      summary: Override a player's key quest
+      description: |
+        **High risk.** Requires the `admin:users` scope **and**
+        `SessionActions.AllowKeyQuest` (off by default), because a wrong value
+        changes what the client believes about its own progress. G10 or later
+        only. The override is applied when the character next saves.
+      operationId: adminSetKeyQuest
+      tags: [admin, session]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer }, description: Character id }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kqf]
+              properties:
+                kqf: { type: string, pattern: "^[0-9a-fA-F]{32}$", description: 16 bytes, hex }
+      responses:
+        "204": { description: Applied to the live session }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: Link lacks admin:users, override disabled, or client older than G10
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "404":
+          description: Player is not connected
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /v2/admin/players/{charID}/teleport:
+    post:
+      summary: Move a player to another stage
+      description: |
+        **Off by default.** Requires the `admin:users` scope **and**
+        `SessionActions.AllowTeleport`. The target stage must already exist.
+        The transition goes through the same path as the client's own move, so
+        the stage bookkeeping is identical to a normal zone change.
+      operationId: adminTeleportPlayer
+      tags: [admin, session]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: charID, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [stageId]
+              properties:
+                stageId: { type: string, example: hs_l0u1 }
+      responses:
+        "204": { description: Moved }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: Link lacks admin:users, or teleport is disabled
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "404":
+          description: Player not connected, or no such stage
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
 
   /v2/admin/audit:
     get:
@@ -1188,6 +1368,13 @@ components:
         - admin:raviente
         - admin:content
         - read:players
+    CourseChange:
+      type: object
+      properties:
+        course: { type: string, example: NBoost }
+        enabled: { type: boolean }
+        rightsBefore: { type: integer, description: Raw rights mask before }
+        rightsAfter: { type: integer, description: Raw rights mask after }
     AuditEntry:
       type: object
       properties:
