@@ -9,9 +9,6 @@ import (
 
 // TestModeString tests the versionStrings array content
 func TestModeString(t *testing.T) {
-	// NOTE: The Mode.String() method in config.go has a bug - it directly uses the Mode value
-	// as an index (which is 1-41) but versionStrings is 0-indexed. This test validates
-	// the versionStrings array content instead.
 
 	expectedStrings := map[int]string{
 		0:  "S1.0",

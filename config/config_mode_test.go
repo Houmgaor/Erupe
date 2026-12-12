@@ -4,21 +4,21 @@ import (
 	"testing"
 )
 
-// TestModeStringMethod calls Mode.String() to cover the method.
-// Note: Mode.String() has a known off-by-one bug (Mode values are 1-indexed but
-// versionStrings is 0-indexed), so S1.String() returns "S1.5" instead of "S1.0".
-// ZZ (value 41) would panic because versionStrings only has 41 entries (indices 0-40).
+// TestModeStringMethod checks that each Mode prints its own version name.
 func TestModeStringMethod(t *testing.T) {
-	// Test modes that don't panic (S1=1 through Z2=40)
 	tests := []struct {
 		mode Mode
 		want string
 	}{
-		{S1, "S1.5"},  // versionStrings[1]
-		{S15, "S2.0"}, // versionStrings[2]
-		{G1, "G2"},    // versionStrings[21]
-		{Z1, "Z2"},    // versionStrings[39]
-		{Z2, "ZZ"},    // versionStrings[40]
+		{S1, "S1.0"},
+		{S15, "S1.5"},
+		{G1, "G1"},
+		{G10, "G10"},
+		{Z1, "Z1"},
+		{Z2, "Z2"},
+		{ZZ, "ZZ"},
+		{Mode(0), "Mode(0)"},
+		{ZZ + 1, "Mode(42)"},
 	}
 
 	for _, tt := range tests {
@@ -31,13 +31,12 @@ func TestModeStringMethod(t *testing.T) {
 	}
 }
 
-// TestModeStringAllSafeVersions verifies all modes from S1 through Z2 produce valid strings
-// (ZZ is excluded because it's out of bounds due to the off-by-one bug)
-func TestModeStringAllSafeVersions(t *testing.T) {
-	for m := S1; m <= Z2; m++ {
-		got := m.String()
-		if got == "" {
-			t.Errorf("Mode(%d).String() returned empty string", m)
+// TestModeStringAllVersions verifies every mode from S1 through ZZ maps to
+// versionStrings in order.
+func TestModeStringAllVersions(t *testing.T) {
+	for m := S1; m <= ZZ; m++ {
+		if got, want := m.String(), versionStrings[m-1]; got != want {
+			t.Errorf("Mode(%d).String() = %q, want %q", m, got, want)
 		}
 	}
 }
