@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Erupe API
   description: REST API for the Erupe Monster Hunter Frontier server emulator.
-  version: 2.0.0
+  version: 2.1.0
   license:
     name: MIT
 
@@ -136,6 +136,28 @@ paths:
               schema:
                 $ref: "#/components/schemas/HealthResponse"
 
+  /v2/server/info:
+    get:
+      summary: Server software and game version
+      description: |
+        Reports the configured ClientMode in the normalized form launchers use as a
+        manifest ID (`g101` for `G10.1`, `zz` for `ZZ`).
+      operationId: serverInfo
+      tags: [public]
+      responses:
+        "200":
+          description: Server identity
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [clientMode, manifestId, name, version]
+                properties:
+                  clientMode: { type: string, examples: [ZZ] }
+                  manifestId: { type: string, examples: [zz, g101] }
+                  name: { type: string, examples: [Erupe-CE] }
+                  version: { type: string, examples: ["9.7.0"] }
+
   /v2/server/status:
     get:
       summary: Get server status
@@ -224,7 +246,17 @@ paths:
 
   /v2/characters/{id}/export:
     get:
-      summary: Export character save data
+      summary: Download a character save for transfer to another server
+      description: |
+        Returns a copy of the character row, save blobs included, wrapped with a
+        manifest naming the origin server and its ClientMode (saves are binary and
+        only portable between servers running the same ClientMode).
+
+        Requires `SavedataExport.Enabled` (404 when off). The character must belong
+        to the caller; unknown and foreign IDs both answer 404. Refused with 409 for
+        an unfinished character, a save failing its stored checksum, or a pending
+        import token. Limited to `SavedataExport.MaxExportsPerHr` per account per
+        hour (429 with `Retry-After`).
       operationId: exportSave
       tags: [characters]
       security:
@@ -233,21 +265,138 @@ paths:
         - $ref: "#/components/parameters/characterId"
       responses:
         "200":
-          description: Full character data for backup
+          description: Versioned save export, also what POST /v2/characters/{id}/import accepts
+          headers:
+            Content-Disposition:
+              schema: { type: string }
+              description: Attachment filename `erupe-char-<id>.json`
+            Cache-Control:
+              schema: { type: string, enum: [no-store] }
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ExportData"
+                $ref: "#/components/schemas/SaveExport"
         "401":
           $ref: "#/components/responses/Unauthorized"
-        "400":
-          description: Invalid character ID
+        "404":
+          description: No such character, or save export disabled
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+              examples:
+                not_found: { value: { error: not_found, message: No such character } }
+                export_disabled: { value: { error: export_disabled, message: Save export is disabled on this server } }
+        "409":
+          description: Refused (incomplete character, failing checksum, pending import)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+              examples:
+                checked:
+                  value: { error: integrity_check_failed, message: The stored save fails its integrity check and cannot be exported }
+        "429":
+          description: Rate limited
+          headers:
+            Retry-After: { schema: { type: integer }, description: Seconds until the window resets }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v2/characters/{id}/import-token:
+    post:
+      summary: Issue a one-time import token for a character
+      description: |
+        Lets a player authorise the import of a save onto a character they own,
+        without an operator running `saveutil grant-import`. Replaces any token
+        already pending for the character. Requires `SavedataExport.Enabled`
+        (404 when off) and is limited to `SavedataExport.MaxTokensPerHr` per
+        account per hour (429).
+      operationId: issueImportToken
+      tags: [characters]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/characterId"
+      responses:
+        "201":
+          description: Token issued
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/ImportToken"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: No such character, not owned by the caller, or export disabled
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "409":
+          description: The character is not finished yet
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "429":
+          description: Rate limited
+          headers:
+            Retry-After: { schema: { type: integer } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
         "500":
           $ref: "#/components/responses/InternalError"
+
+  /v2/characters/{id}/import:
+    post:
+      summary: Import a save with a one-time token
+      description: |
+        Writes the save blobs from an export onto a character the caller owns, then
+        consumes the token. The `import_token` may come from
+        `POST /v2/characters/{id}/import-token` or from `saveutil grant-import`.
+
+        The blob must match the `savedata_hash` from the export (400 on mismatch or
+        on a blob that fails to decompress); when the export carries no hash, one is
+        computed. A token that is invalid, expired, or belongs to another account
+        answers 403.
+      operationId: importSave
+      tags: [characters]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/characterId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [import_token, character]
+              properties:
+                import_token: { type: string }
+                character:
+                  type: object
+                  additionalProperties: true
+                  description: The `character` object of a SaveExport (base64 blobs)
+      responses:
+        "200":
+          description: Save imported
+        "400":
+          description: Malformed body, undecodable blob, or checksum mismatch
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+              examples:
+                checksum:
+                  value: { error: integrity_check_failed, message: Savedata does not match the checksum recorded at export }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Token invalid, expired, or character not owned by the caller
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
 
   # ── Operator endpoints ───────────────────────────────────────────────────
   # All /v2/admin routes take the same bearer token as the player endpoints
@@ -536,6 +685,166 @@ paths:
                 properties:
                   removed: { type: integer }
 
+  /v2/admin/players:
+    get:
+      summary: Players currently connected
+      description: |
+        Live snapshot of the channel servers. Answers 503 when the API runs
+        without channel state (for example in a separate process).
+      operationId: adminListPlayers
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Connected players
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  players:
+                    type: array
+                    items: { $ref: "#/components/schemas/Player" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503":
+          description: Game control not available
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /v2/admin/raviente:
+    get:
+      summary: Raviente siege state, one entry per channel
+      operationId: adminRaviente
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: One state per channel
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  channels:
+                    type: array
+                    items: { $ref: "#/components/schemas/RavienteState" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503":
+          description: Game control not available
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /v2/admin/raviente/start:
+    put:
+      summary: Start a Raviente siege
+      description: |
+        With no channel, starts on the channel that has the most players signed up.
+        `channel` is a channel port (54001+); it may be given in the query string or
+        the body. Answers 404 for an unknown channel, 409 when no players are signed
+        up or the siege already runs.
+      operationId: adminStartRaviente
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { in: query, name: channel, required: false, schema: { type: integer }, description: Channel port }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RavienteRequest" }
+      responses:
+        "200":
+          description: The siege state after starting
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RavienteState" }
+        "400": { description: channel is not a port number }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { description: Unknown channel }
+        "409":
+          description: No players signed up, or the siege already started
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "503":
+          description: Game control not available
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+    post:
+      summary: Start a Raviente siege (alias of PUT)
+      operationId: adminStartRavientePost
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RavienteRequest" }
+      responses:
+        "200": { description: Started }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v2/admin/raviente/stop:
+    delete:
+      summary: Stop a Raviente siege
+      description: |
+        Resets the siege state. Without `force=true` it refuses (409) while players
+        are signed up. `channel` may be given in the query string or the body.
+      operationId: adminStopRaviente
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { in: query, name: channel, required: false, schema: { type: integer }, description: Channel port }
+        - { in: query, name: force, required: false, schema: { type: boolean }, description: Reset even with players signed up }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RavienteRequest" }
+      responses:
+        "204": { description: Stopped }
+        "400": { description: channel is not a port number }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { description: Unknown channel }
+        "409":
+          description: Players are still signed up
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "503":
+          description: Game control not available
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+    post:
+      summary: Stop a Raviente siege (alias of DELETE)
+      operationId: adminStopRavientePost
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RavienteRequest" }
+      responses:
+        "204": { description: Stopped }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
   /v2/admin/content/reload:
     post:
       summary: Synchronise the content directory into the database
@@ -624,6 +933,7 @@ paths:
         "409": { description: The file changed since `version` (`config_changed`), or it is not JSON (`not_json`) }
         "422": { description: The resulting file would not load }
 
+  # Served only when API.PatchTree.Enabled is true (see Erupe Configuration).
   /mhf_file.php:
     get:
       summary: Game-file manifest or connectivity check (patch tree)
@@ -843,6 +1153,14 @@ components:
             - invalid_request
             - unauthorized
             - internal_error
+            - not_found
+            - integrity_check_failed
+            - export_disabled
+            - import_denied
+            - rate_limited
+            - channel_not_found
+            - conflict
+            - unavailable
         message:
           type: string
           description: Human-readable error description
@@ -1107,11 +1425,65 @@ components:
         divaActive:
           type: boolean
 
-    ExportData:
+    SaveExport:
       type: object
-      required: [character]
+      required: [manifest, character]
       properties:
+        manifest: { $ref: "#/components/schemas/SaveExportManifest" }
         character:
           type: object
           additionalProperties: true
-          description: Full character database row as key-value pairs
+          description: Full character database row; bytea columns are base64 strings
+
+    SaveExportManifest:
+      type: object
+      required: [format, exportedAt, clientMode, characterId]
+      properties:
+        format: { type: string, const: erupe-save-export/1 }
+        exportedAt: { type: string, format: date-time }
+        clientMode:
+          type: string
+          description: ClientMode of the exporting server; the destination must match
+        serverVersion: { type: string }
+        characterId: { type: integer }
+        name: { type: string }
+
+    ImportToken:
+      type: object
+      required: [import_token, expires_at]
+      properties:
+        import_token:
+          type: string
+          description: Single-use token, consumed by POST /v2/characters/{id}/import
+        expires_at: { type: string, format: date-time }
+
+    Player:
+      type: object
+      required: [charId, name, channelId, channelPort, playtime]
+      properties:
+        charId: { type: integer }
+        name: { type: string }
+        stageId: { type: string, description: Current stage, omitted when not in one }
+        channelId: { type: integer }
+        channelPort: { type: integer }
+        playtime: { type: integer, format: uint32, description: Seconds played }
+
+    RavienteState:
+      type: object
+      required: [channelId, channelPort, players, started, multiplier]
+      properties:
+        channelId: { type: integer }
+        channelPort: { type: integer }
+        globalId: { type: string }
+        semaphore: { type: string }
+        players: { type: integer, description: Players signed up for the siege }
+        started: { type: boolean }
+        multiplier: { type: number, description: Damage multiplier applied during the siege }
+        postTime: { type: integer, format: uint32, description: Unix timestamp }
+        startTime: { type: integer, format: uint32, description: Unix timestamp }
+
+    RavienteRequest:
+      type: object
+      properties:
+        channel: { type: integer, description: Channel port; 0 or omitted = auto-select }
+        force: { type: boolean, description: stop only; reset even with players signed up }
