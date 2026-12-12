@@ -71,8 +71,10 @@ func handleMsgMhfOperateGuild(s *Session, p mhfpacket.MHFPacket) {
 		}
 	case mhfpacket.OperateGuildSetAvoidLeadershipTrue:
 		handleAvoidLeadershipUpdate(s, pkt, true)
+		return // handleAvoidLeadershipUpdate sends its own ACK
 	case mhfpacket.OperateGuildSetAvoidLeadershipFalse:
 		handleAvoidLeadershipUpdate(s, pkt, false)
+		return // handleAvoidLeadershipUpdate sends its own ACK
 	case mhfpacket.OperateGuildUpdateComment:
 		if characterGuildInfo == nil || (!characterGuildInfo.IsLeader && !characterGuildInfo.IsSubLeader()) {
 			doAckSimpleFail(s, pkt.AckHandle, make([]byte, 4))
@@ -179,6 +181,10 @@ func handleDonateRP(s *Session, amount uint16, guild *Guild, _type int) []byte {
 	if err != nil {
 		return bf.Data()
 	}
+	// Never donate more RP than the character holds: saveData.RP is unsigned.
+	if amount > saveData.RP {
+		amount = saveData.RP
+	}
 	var resetRoom bool
 	if _type == 2 {
 		currentRP, err := s.server.guildRepo.GetRoomRP(guild.ID)
@@ -186,7 +192,7 @@ func handleDonateRP(s *Session, amount uint16, guild *Guild, _type int) []byte {
 			s.logger.Error("Failed to get guild room RP", zap.Error(err))
 		}
 		if currentRP+amount >= 30 {
-			amount = 30 - currentRP
+			amount = 30 - min(currentRP, 30)
 			resetRoom = true
 		}
 	}
