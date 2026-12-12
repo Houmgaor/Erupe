@@ -5,8 +5,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/spf13/viper"
 )
 
 // TestLoadConfigNoFile tests LoadConfig when config file doesn't exist
@@ -257,7 +255,7 @@ func TestVersionStringsMapped(t *testing.T) {
 // TestDefaultSaveDumpsConfig tests default SaveDumps configuration
 func TestDefaultSaveDumpsConfig(t *testing.T) {
 	// The LoadConfig function sets default SaveDumps
-	// viper.SetDefault("DevModeOptions.SaveDumps", SaveDumpOptions{...})
+	// (defaults are registered in defaultConfigJSON).
 
 	opts := SaveDumpOptions{
 		Enabled:   true,
@@ -513,7 +511,6 @@ func writeMinimalConfig(t *testing.T, dir, content string) {
 // TestMinimalConfigDefaults verifies that a minimal config.json produces a fully
 // populated Config with sane defaults (multipliers not zero, entrance entries present, etc).
 func TestMinimalConfigDefaults(t *testing.T) {
-	viper.Reset()
 	dir := t.TempDir()
 	origDir, _ := os.Getwd()
 	defer func() { _ = os.Chdir(origDir) }()
@@ -621,7 +618,6 @@ func TestMinimalConfigDefaults(t *testing.T) {
 
 // TestFullConfigBackwardCompat verifies that existing full configs still load correctly.
 func TestFullConfigBackwardCompat(t *testing.T) {
-	viper.Reset()
 	dir := t.TempDir()
 	origDir, _ := os.Getwd()
 	defer func() { _ = os.Chdir(origDir) }()
@@ -664,7 +660,6 @@ func TestFullConfigBackwardCompat(t *testing.T) {
 // TestSingleFieldOverride verifies that overriding one field in a dot-notation
 // section doesn't clobber other fields' defaults.
 func TestSingleFieldOverride(t *testing.T) {
-	viper.Reset()
 	dir := t.TempDir()
 	origDir, _ := os.Getwd()
 	defer func() { _ = os.Chdir(origDir) }()
@@ -733,7 +728,6 @@ func TestPatchTreeConfig(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			viper.Reset()
 			dir := t.TempDir()
 			origDir, _ := os.Getwd()
 			defer func() { _ = os.Chdir(origDir) }()
@@ -764,7 +758,6 @@ func TestPatchTreeConfig(t *testing.T) {
 func TestUnknownDisableSoftCrash(t *testing.T) {
 	for _, key := range []string{"DisableSoftCrash", "disablesoftcrash"} {
 		t.Run(key, func(t *testing.T) {
-			viper.Reset()
 			dir := t.TempDir()
 			origDir, _ := os.Getwd()
 			defer func() { _ = os.Chdir(origDir) }()
@@ -788,7 +781,6 @@ func TestUnknownDisableSoftCrash(t *testing.T) {
 			}
 		})
 	}
-	viper.Reset()
 	dir := t.TempDir()
 	origDir, _ := os.Getwd()
 	defer func() { _ = os.Chdir(origDir) }()

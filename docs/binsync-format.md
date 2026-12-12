@@ -68,7 +68,7 @@ A file that fails hash verification or content validation is simply skipped (rep
 
 The data directory used to be called `bin/`, a name that predates JSON support and no longer describes what's actually stored there (human-readable `.json` files, not just opaque binaries). New installs now default to `game-data/` — chosen to read clearly to a non-technical server operator dragging files into place.
 
-This is fully backward compatible: `config.ResolveBinPath` (`config/config.go`) only ever treats the literal value `"bin"` as ambiguous (it's indistinguishable between "the operator explicitly chose bin" and "this is just Viper's historic default"). Any other explicitly configured `BinPath` is always honored as-is. When the configured value is `"bin"`:
+This is fully backward compatible: `config.ResolveBinPath` (`config/config.go`) only ever treats the literal value `"bin"` as ambiguous (it's indistinguishable between "the operator explicitly chose bin" and "this is just the historic default"). Any other explicitly configured `BinPath` is always honored as-is. When the configured value is `"bin"`:
 
 - If `bin/quests/` already has files in it (an existing install), `bin/` keeps being used — no `config.json` edit required to upgrade.
 - Otherwise (a fresh install, or one that's already migrated), `game-data/` is used.

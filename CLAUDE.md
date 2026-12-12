@@ -104,7 +104,7 @@ The server runs `migrations.Migrate()` automatically on startup.
 
 ### Configuration
 
-Two reference files: `config.example.json` (minimal) and `config.reference.json` (all options). Loaded via Viper in `config/config.go`. All defaults registered in code. Supports 40 client versions (S1.0 → ZZ) via `ClientMode`. If `config.json` is missing, an interactive setup wizard launches at `http://localhost:8080`.
+Two reference files: `config.example.json` (minimal) and `config.reference.json` (all options). `config.json` is read with `encoding/json` in `config/config.go`, decoded over the defaults in `defaultConfigJSON()` (same JSON tags, same struct), so a missing key keeps its default and an unknown or misspelt key is reported by `UnknownKeys`. Supports 40 client versions (S1.0 → ZZ) via `ClientMode`. If `config.json` is missing, an interactive setup wizard launches at `http://localhost:8080`.
 
 ### Protocol Bot (`cmd/protbot/`)
 
