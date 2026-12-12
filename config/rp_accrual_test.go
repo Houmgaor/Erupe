@@ -5,8 +5,6 @@ import (
 	"os"
 	"strings"
 	"testing"
-
-	"github.com/spf13/viper"
 )
 
 func TestRPAccrualConfig(t *testing.T) {
@@ -29,8 +27,6 @@ func TestRPAccrualConfig(t *testing.T) {
 		{"too large", `,"GameplayOptions":{"RPAccrualCafeSeconds":2147483648}`, 0, 0, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			viper.Reset()
-			t.Cleanup(viper.Reset)
 			old, err := os.Getwd()
 			if err != nil {
 				t.Fatal(err)

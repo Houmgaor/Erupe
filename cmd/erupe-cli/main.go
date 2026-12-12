@@ -61,6 +61,11 @@ Commands:
   ban <userID> [--expires RFC3339]           Ban (permanent without --expires)
   unban <userID>                             Lift a ban
 
+  mail --to IDS | --user ID | --all          Send a system mail, in each player's language
+     --subject TEXT [--body TEXT]              TEXT is a string or a JSON {"en":..,"jp":..} map
+  lang <userID> <en|jp|fr|es|zh>             Set a player's language
+  lang <userID> --clear                      Back to the server default
+
   notice list [--all]                        List login notices
   notice add --body TEXT [--expires RFC3339] Create a runtime notice
   notice delete <id>                         Delete a notice
@@ -72,6 +77,10 @@ Commands:
   event list                                 List running events
   event start <festa|diva|vs|mezfes>         Start an event
   event stop <festa|diva|vs|mezfes>          Stop an event
+
+  snapshots list <charID>                   List a character's save snapshots
+  snapshots get <charID> <id> [-o FILE]     Download one (compressed blob)
+  snapshots restore <charID> <id> --yes     Put a snapshot back (player logged out)
 
   kick <charID> [--reason TEXT]             Disconnect a player (not a ban)
   reload-stage [--channel PORT] <stageId>    Re-send the stage to everyone in it
@@ -144,6 +153,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdEvent(args[1:], stdout, stderr)
 	case "shop":
 		return cmdShop(args[1:], stdout, stderr)
+	case "snapshots":
+		return cmdSnapshots(args[1:], stdout, stderr)
+	case "mail":
+		return cmdMail(args[1:], stdout, stderr)
+	case "lang":
+		return cmdLang(args[1:], stdout, stderr)
 	case "eventquest":
 		return cmdEventQuest(args[1:], stdout, stderr)
 	case "content":

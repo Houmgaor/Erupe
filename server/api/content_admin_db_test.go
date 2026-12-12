@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 )
@@ -186,5 +187,122 @@ func TestShopDuplicateInsertIsAUniqueViolation(t *testing.T) {
 	// The handler turns this into a 409; the check depends on the code.
 	if !isUniqueViolation(err) {
 		t.Fatalf("not recognised as a unique violation: %v", err)
+	}
+}
+
+func TestMailRepoAgainstPostgres(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+	repo := NewAPIAdminRepository(db)
+
+	restoreUsers := snapshotTable(t, db, "users")
+	restoreChars := snapshotTable(t, db, "characters")
+	restoreMail := snapshotTable(t, db, "mail")
+	t.Cleanup(restoreMail)
+	t.Cleanup(restoreChars)
+	t.Cleanup(restoreUsers)
+
+	var userID, charID uint32
+	// A unique account name: another package's tests can restore a snapshot of
+	// `users` while this runs, and a fixed name would then collide with the
+	// copy they put back.
+	name := fmt.Sprintf("maili18n_%d", time.Now().UnixNano())
+	if err := db.QueryRow(`INSERT INTO users (username, password, language) VALUES ($1, 'x', 'fr') RETURNING id`, name).Scan(&userID); err != nil {
+		t.Fatal(err)
+	}
+	// A character's id is used verbatim, so pick one nobody else in this
+	// database uses while the test runs.
+	charID = 990001
+	if _, err := db.Exec(`INSERT INTO characters (id, user_id, name, deleted) VALUES ($1, $2, 'I18n', false)`, charID, userID); err != nil {
+		t.Fatalf("character: %v", err)
+	}
+
+	lang, err := repo.GetLanguageForChar(ctx, charID)
+	if err != nil || lang != "fr" {
+		t.Fatalf("language = %q %v", lang, err)
+	}
+	if _, err := repo.GetLanguageForChar(ctx, 990002); !isNotFound(err) {
+		t.Fatalf("unknown character: %v", err)
+	}
+
+	all, err := repo.ListMailRecipientChars(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found bool
+	for _, r := range all {
+		if r.charID == charID {
+			found = true
+			if r.lang != "fr" {
+				t.Errorf("list language = %q", r.lang)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("live character missing from the recipient list")
+	}
+
+	if err := repo.SendSystemMail(ctx, charID, "メンテ", "1時間後に再開します。"); err != nil {
+		t.Fatalf("send: %v", err)
+	}
+	var subject, body string
+	var sender int
+	var isSys bool
+	if err := db.QueryRow(`SELECT sender_id, subject, body, is_sys_message FROM mail WHERE recipient_id=$1 ORDER BY id DESC LIMIT 1`, charID).
+		Scan(&sender, &subject, &body, &isSys); err != nil {
+		t.Fatal(err)
+	}
+	// The sender is a real character: the column is a foreign key.
+	if sender == 0 || !isSys || subject != "メンテ" || body != "1時間後に再開します。" {
+		t.Fatalf("stored mail: sender=%d sys=%v subject=%q", sender, isSys, subject)
+	}
+
+	// A deleted character is not a recipient: mail to it would never be read.
+	if _, err := db.Exec(`UPDATE characters SET deleted=true WHERE id=$1`, charID); err != nil {
+		t.Fatal(err)
+	}
+	all, err = repo.ListMailRecipientChars(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range all {
+		if r.charID == charID {
+			t.Fatal("deleted character still selected")
+		}
+	}
+}
+
+func TestSetLanguageAgainstPostgres(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+	repo := NewAPIAdminRepository(db)
+	restore := snapshotTable(t, db, "users")
+	t.Cleanup(restore)
+
+	var uid uint32
+	// See TestMailRepoAgainstPostgres: the name must not be reusable by a
+	// snapshot restored elsewhere.
+	name := fmt.Sprintf("langadmin_%d", time.Now().UnixNano())
+	if err := db.QueryRow(`INSERT INTO users (username, password) VALUES ($1, 'x') RETURNING id`, name).Scan(&uid); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.SetLanguage(ctx, uid, "es"); err != nil {
+		t.Fatal(err)
+	}
+	var lang *string
+	if err := db.QueryRow(`SELECT language FROM users WHERE id=$1`, uid).Scan(&lang); err != nil {
+		t.Fatal(err)
+	}
+	if lang == nil || *lang != "es" {
+		t.Fatalf("language = %v", lang)
+	}
+	if err := repo.SetLanguage(ctx, uid, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(`SELECT language FROM users WHERE id=$1`, uid).Scan(&lang); err != nil {
+		t.Fatal(err)
+	}
+	if lang != nil {
+		t.Fatalf("clearing left %v", lang)
 	}
 }

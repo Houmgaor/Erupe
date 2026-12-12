@@ -89,6 +89,9 @@ func (m *mockUserRepoCommands) SetRights(_ uint32, v uint32) error {
 	return nil
 }
 func (m *mockUserRepoCommands) GetLanguage(_ uint32) (string, error) { return m.langStored, nil }
+func (m *mockUserRepoCommands) GetLanguageForChar(_ uint32) (string, error) {
+	return m.langStored, nil
+}
 func (m *mockUserRepoCommands) SetLanguage(_ uint32, lang string) error {
 	m.langSetCalled = true
 	m.langStored = lang

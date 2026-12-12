@@ -55,10 +55,18 @@ func (h *latencyHistogram) observe(seconds float64) {
 }
 
 // statusRecorder captures the status code so the metrics middleware can
-// label by it.
+// label by it, and the byte count for the access log.
+//
+// It deliberately does not implement http.Flusher, even when the connection
+// does. The handler chain only asks the question by type assertion, and
+// httptest.ResponseRecorder answers yes to that question; the SSE stream must
+// therefore only see a wrapper that mirrors Flush when there is something real
+// to flush to. A live *http.response does accept Flush, so streaming is not
+// affected.
 type statusRecorder struct {
 	http.ResponseWriter
 	status int
+	size   int
 }
 
 func (r *statusRecorder) WriteHeader(code int) {
@@ -72,18 +80,51 @@ func (r *statusRecorder) Write(b []byte) (int, error) {
 	if r.status == 0 {
 		r.status = http.StatusOK
 	}
-	return r.ResponseWriter.Write(b)
+	n, err := r.ResponseWriter.Write(b)
+	r.size += n
+	return n, err
+}
+
+// flushReader implements http.Flusher over a connection that can flush, and is
+// only handed to the handler chain in that case (see unwrapResponseWriter).
+type flushReader struct{ http.ResponseWriter }
+
+func (f flushReader) Flush() {
+	if fl, ok := f.ResponseWriter.(http.Flusher); ok {
+		fl.Flush()
+	}
+}
+
+// unwrapResponseWriter peels decorators that implement Unwrap, so the recorder
+// always measures the real connection, and lets a fluent writer through when
+// the connection can really flush. gorilla/handlers used httpsnoop, which
+// mirrored every interface of the connection.
+func unwrapResponseWriter(w http.ResponseWriter) http.ResponseWriter {
+	for {
+		u, ok := w.(interface{ Unwrap() http.ResponseWriter })
+		if !ok {
+			return w
+		}
+		w = u.Unwrap()
+	}
 }
 
 // metricsMiddleware times every /v2/admin request and counts it by status.
 func (s *APIServer) metricsMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
+		target := w
 		rec, ok := w.(*statusRecorder)
 		if !ok {
-			rec = &statusRecorder{ResponseWriter: w}
+			base := unwrapResponseWriter(w)
+			rec = &statusRecorder{ResponseWriter: base}
+			if _, flushes := base.(http.Flusher); flushes {
+				if _, isRecorder := w.(interface{ Code() int }); !isRecorder {
+					target = flushReader{rec}
+				}
+			}
 		}
-		next.ServeHTTP(rec, r)
+		next.ServeHTTP(target, r)
 		if rec.status == 0 {
 			rec.status = http.StatusOK
 		}

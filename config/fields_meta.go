@@ -51,6 +51,12 @@ var fieldMeta = map[string]meta{
 	"SaveDumps.RawEnabled": {desc: "Also write the decompressed save next to each copy."},
 	"SaveDumps.OutputDir":  {desc: "Folder save copies are written to."},
 
+	// SavedataBackups
+	"SavedataBackups.Enabled":    {desc: "Keep timestamped per-character save snapshots, browsable and restorable from the operator API."},
+	"SavedataBackups.Interval":   {desc: "Shortest time between two snapshots, as a duration (3h, 90m). Only a save that changed is snapshotted."},
+	"SavedataBackups.MaxPerChar": {desc: "Newest snapshots kept per character (default 20). 0 keeps all.", min: bound(0)},
+	"SavedataBackups.MaxAgeDays": {desc: "Days a snapshot is kept (default 30). 0 keeps all; the newest is always kept.", min: bound(0)},
+
 	// Screenshots
 	"Screenshots.Enabled":       {desc: "Accept screenshots uploaded from the game's BBS feature."},
 	"Screenshots.Host":          {desc: "Host the client uploads screenshots to."},

@@ -6,54 +6,23 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 	"time"
 
-	"github.com/gorilla/mux"
 	"golang.org/x/crypto/bcrypt"
 )
 
-// newTestRouter builds the same mux router as Start() without starting an HTTP server.
-func newTestRouter(s *APIServer) *mux.Router {
-	r := mux.NewRouter()
-
-	// Prometheus metrics (#53 phase 4): mounted unconditionally, 404 unless enabled.
-	r.HandleFunc("/metrics", s.PrometheusMetrics).Methods("GET")
-
-	// Legacy routes (mirrors Start(): auth/mutation endpoints are POST-only)
-	r.HandleFunc("/launcher", s.Launcher)
-	r.HandleFunc("/login", s.Login).Methods("POST")
-	r.HandleFunc("/register", s.Register).Methods("POST")
-	r.HandleFunc("/character/create", s.CreateCharacter).Methods("POST")
-	r.HandleFunc("/character/delete", s.DeleteCharacter).Methods("POST")
-	r.HandleFunc("/character/export", s.ExportSave).Methods("POST")
-	r.HandleFunc("/health", s.Health)
-	r.HandleFunc("/version", s.Version)
-
-	// V2 routes
-	v2 := r.PathPrefix("/v2").Subrouter()
-	v2.HandleFunc("/login", s.Login).Methods("POST")
-	v2.HandleFunc("/register", s.Register).Methods("POST")
-	v2.HandleFunc("/launcher", s.Launcher).Methods("GET")
-	v2.HandleFunc("/version", s.Version).Methods("GET")
-	v2.HandleFunc("/health", s.Health).Methods("GET")
-
-	// V2 authenticated routes
-	v2Auth := v2.PathPrefix("").Subrouter()
-	v2Auth.Use(s.AuthMiddleware)
-	v2Auth.HandleFunc("/characters", s.CreateCharacter).Methods("POST")
-	v2Auth.HandleFunc("/characters/{id}/delete", s.DeleteCharacter).Methods("POST")
-	v2Auth.HandleFunc("/characters/{id}", s.DeleteCharacter).Methods("DELETE")
-	v2Auth.HandleFunc("/characters/{id}/export", s.ExportSave).Methods("GET")
-	v2Auth.HandleFunc("/characters/{id}/import", s.ImportSave).Methods("POST")
-	v2Auth.HandleFunc("/characters/{id}/import-token", s.IssueImportToken).Methods("POST")
-
-	v2.HandleFunc("/server/status", s.ServerStatus).Methods("GET")
-	v2.HandleFunc("/server/info", s.ServerInfo).Methods("GET")
-
-	s.registerAdminRoutes(v2)
-
-	return r
+// newTestRouter builds the API's route table exactly as Start() does, without
+// starting an HTTP server. It used to be a hand-kept copy of the routes; it
+// now shares registerRoutes, so a test cannot pass against a table the server
+// does not serve.
+func newTestRouter(s *APIServer) http.Handler {
+	mux := http.NewServeMux()
+	s.registerRoutes(mux)
+	// Start() wraps the mux in these three; so does the test router, so the
+	// middleware chain under test is the one the server runs.
+	return loggingMiddleware(os.Stdout)(corsMiddleware(s.recoveryMiddleware(mux)))
 }
 
 func TestV2LoginRoute(t *testing.T) {

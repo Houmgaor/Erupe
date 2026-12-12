@@ -10,8 +10,6 @@ import (
 	"time"
 
 	"erupe-ce/server/patchtree"
-
-	"github.com/gorilla/mux"
 )
 
 // TestMountPatchTree checks the routes the API server exposes when it hosts
@@ -31,8 +29,8 @@ func TestMountPatchTree(t *testing.T) {
 	cfg.API.PatchTree.Root = root
 	s := NewAPIServer(&Config{Logger: NewTestLogger(t), ErupeConfig: cfg})
 
-	r := mux.NewRouter()
-	r.HandleFunc("/", s.LandingPage)
+	r := http.NewServeMux()
+	r.HandleFunc("/{$}", s.LandingPage)
 	s.mountPatchTree(r)
 
 	// Manifest generation runs in the background; wait for it.

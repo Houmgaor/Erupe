@@ -8,8 +8,6 @@ import (
 	"sort"
 	"strings"
 	"testing"
-
-	"github.com/spf13/viper"
 )
 
 const sampleFile = `{
@@ -196,7 +194,6 @@ func readFile(t *testing.T, name string) []byte {
 // TestLoadConfigRecordsFile: LoadConfig keeps the path and contents of the
 // file it read, which the config editor compares with the file on disk.
 func TestLoadConfigRecordsFile(t *testing.T) {
-	viper.Reset()
 	dir := t.TempDir()
 	origDir, _ := os.Getwd()
 	defer func() { _ = os.Chdir(origDir) }()

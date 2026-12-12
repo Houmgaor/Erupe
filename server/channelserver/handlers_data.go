@@ -140,6 +140,10 @@ func handleMsgMhfSavedata(s *Session, p mhfpacket.MHFPacket) {
 	if err := s.server.charRepo.SaveString(s.charID, "name", characterSaveData.Name); err != nil {
 		s.logger.Error("Failed to update character name in db", zap.Error(err))
 	}
+	// A durable snapshot of the state just written, if one is due (#77). Only
+	// reached on a real save: every failure path above returned already, so a
+	// refused or corrupted save never becomes a history entry.
+	s.server.captureSnapshotIfDue(s.charID)
 	doAckSimpleSucceed(s, pkt.AckHandle, make([]byte, 4))
 }
 

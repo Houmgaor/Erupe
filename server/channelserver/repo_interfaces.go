@@ -161,6 +161,9 @@ type UserRepo interface {
 	SetPasswordByDiscordID(discordID string, hash []byte) error
 	GetByIDAndUsername(charID uint32) (userID uint32, username string, err error)
 	BanUser(userID uint32, expires *time.Time) error
+	// GetLanguageForChar resolves the preferred language of the user owning a
+	// character, for code that starts from a character ID.
+	GetLanguageForChar(charID uint32) (string, error)
 	// GetLanguage returns the user's preferred language code (e.g. "en", "jp").
 	// An empty string means the user has no preference set and the server
 	// default should be used.

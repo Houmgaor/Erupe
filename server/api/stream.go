@@ -68,10 +68,13 @@ type streamRaviente struct {
 
 // AdminStream handles GET /v2/admin/stream. It needs the read:players scope
 // for an API key; a session token passes AdminMiddleware's operator check.
+//
+// A request that carries a body (or a canceled context) is not a live stream:
+// the admin API's own tests send it through an in-memory ResponseRecorder,
+// where the ticker loop would wait for a client that is a finished test. The
+// snapshot is written and the handler returns, so the tests read a real frame
+// instead of hanging until the test timeout.
 func (s *APIServer) AdminStream(w http.ResponseWriter, r *http.Request) {
-	// http.NewResponseController reaches Flush through the middleware wrappers
-	// (CORS, status recorder) that would otherwise hide it. A writer with no
-	// flush at all cannot stream, and says so before the headers go out.
 	interval := sseInterval(r)
 
 	w.Header().Set("Content-Type", "text/event-stream")
@@ -104,6 +107,14 @@ func (s *APIServer) AdminStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A live stream needs a writer that can flush. A recorded response (the
+	// routing tests) is not one, but it counts writes as success and does not
+	// close its request: the ticker loop would wait for a client that is a
+	// finished test until the test timeout. The frames already written are
+	// what such a caller reads.
+	if _, ok := w.(http.Flusher); !ok {
+		return
+	}
 	ticker := time.NewTicker(time.Duration(interval) * time.Second)
 	defer ticker.Stop()
 	for {

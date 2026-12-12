@@ -1,16 +1,14 @@
 package config
 
 import (
-	"bytes"
+	"encoding/json"
 	"fmt"
 	"math"
 	"net"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
-
-	"github.com/spf13/viper"
+	"time"
 )
 
 type Mode int
@@ -96,6 +94,7 @@ type Config struct {
 	EarthID                   int32
 	EarthMonsters             []int32
 	SaveDumps                 SaveDumpOptions
+	SavedataBackups           SavedataBackupsOptions
 	Screenshots               ScreenshotsOptions
 	Capture                   CaptureOptions
 
@@ -247,6 +246,50 @@ type SessionActionsOptions struct {
 // outside the host.
 type PrometheusOptions struct {
 	Enabled bool
+}
+
+// SavedataBackupsOptions controls the durable per-character snapshots read and
+// restored by the operator API (#77). They are separate from SaveDumps (a
+// debugging aid written to disk) and from the three fixed recovery slots in
+// savedata_backups, which exist for automatic corruption recovery.
+//
+// Interval is real time, not game-world clock: the Worldclock jumps with events
+// and server-side time changes, so a "30 worldclock minutes" interval would be
+// a few minutes one day and several hours the next.
+type SavedataBackupsOptions struct {
+	Enabled bool // Take snapshots at all
+	// Interval between two snapshots, in Go duration form (default "3h").
+	// A snapshot is only taken when the save actually changed, so this is a
+	// floor on frequency, not a schedule.
+	Interval string
+	// MaxPerChar keeps the newest N snapshots (default 20). 0 keeps all.
+	MaxPerChar int
+	// MaxAgeDays drops snapshots older than this (default 30). 0 keeps all.
+	// The newest snapshot is kept regardless, so a long-absent character
+	// still has one copy to fall back on.
+	MaxAgeDays int
+}
+
+// IntervalDuration parses Interval, falling back to 3 hours when it is empty
+// or malformed. The server logs the fallback once at startup rather than
+// failing: losing snapshots is bad, refusing to start over a typo is worse.
+func (o SavedataBackupsOptions) IntervalDuration() time.Duration {
+	if o.Interval == "" {
+		return 3 * time.Hour
+	}
+	d, err := time.ParseDuration(o.Interval)
+	if err != nil || d < 0 {
+		return 3 * time.Hour
+	}
+	return d
+}
+
+// MaxAgeDuration converts MaxAgeDays to a duration, 0 meaning no limit.
+func (o SavedataBackupsOptions) MaxAgeDuration() time.Duration {
+	if o.MaxAgeDays <= 0 {
+		return 0
+	}
+	return time.Duration(o.MaxAgeDays) * 24 * time.Hour
 }
 
 type SavedataExportOptions struct {
@@ -519,248 +562,175 @@ func getOutboundIP4() (net.IP, error) {
 	return localAddr.IP.To4(), nil
 }
 
-// registerDefaults sets all sane defaults via Viper so that a minimal
-// config.json (just database credentials) produces a fully working server.
-func registerDefaults(v *viper.Viper) {
-	// Top-level settings
-	v.SetDefault("Language", "jp")
-	v.SetDefault("BinPath", "bin")
-	v.SetDefault("ContentPath", "")
-	v.SetDefault("HideLoginNotice", true)
-	v.SetDefault("LoginNotices", []string{
-		"<BODY><CENTER><SIZE_3><C_4>Welcome to Erupe!",
-	})
-	v.SetDefault("ClientMode", "ZZ")
-	v.SetDefault("QuestCacheExpiry", 300)
-	v.SetDefault("CommandPrefix", "!")
-	v.SetDefault("AutoCreateAccount", true)
-	v.SetDefault("LoopDelay", 50)
-	v.SetDefault("ShutdownCountdownSeconds", 10)
-	v.SetDefault("ShutdownDrainSeconds", 30)
-	v.SetDefault("DefaultCourses", []uint16{1, 23, 24})
-	v.SetDefault("EarthMonsters", []int32{0, 0, 0, 0})
+// registerDefaults returns the config document that a minimal config.json
+// (just database credentials, or nothing) is merged into, so that the result
+// is a fully working server. The JSON literal is unmarshalled over the file's
+// own keys: a key the operator sets wins, and anything they leave out keeps
+// its default.
+//
+// Both documents are unmarshalled into the same Config with encoding/json, so
+// the result is the same typed struct either way. Viper's weak decoding used
+// to accept a number written in quotes ("8080" for an int), which this does
+// not: that is the point, a config file either has the right type or is
+// rejected with the field named.
+func defaultConfigJSON() []byte {
+	return []byte(`{
+		"Language": "jp",
+		"BinPath": "bin",
+		"ContentPath": "",
+		"HideLoginNotice": true,
+		"LoginNotices": ["<BODY><CENTER><SIZE_3><C_4>Welcome to Erupe!"],
+		"ClientMode": "ZZ",
+		"QuestCacheExpiry": 300,
+		"CommandPrefix": "!",
+		"AutoCreateAccount": true,
+		"LoopDelay": 50,
+		"ShutdownCountdownSeconds": 10,
+		"ShutdownDrainSeconds": 30,
+		"DefaultCourses": [1, 23, 24],
+		"EarthMonsters": [0, 0, 0, 0],
 
-	// SaveDumps
-	v.SetDefault("SaveDumps", SaveDumpOptions{
-		Enabled:   true,
-		OutputDir: "save-backups",
-	})
+		"SaveDumps": {"Enabled": true, "OutputDir": "save-backups"},
 
-	// SavedataExport: off by default, operators opt in.
-	v.SetDefault("SavedataExport", SavedataExportOptions{
-		Enabled:         false,
-		TokenTTL:        3600,
-		MaxExportsPerHr: 6,
-		MaxTokensPerHr:  6,
-	})
+		"SavedataBackups": {"Enabled": true, "Interval": "3h", "MaxPerChar": 20, "MaxAgeDays": 30},
 
-	// Screenshots
-	v.SetDefault("Screenshots", ScreenshotsOptions{
-		Enabled:       true,
-		Host:          "127.0.0.1",
-		Port:          8080,
-		OutputDir:     "screenshots",
-		UploadQuality: 100,
-	})
+		"SavedataExport": {"Enabled": false, "TokenTTL": 3600, "MaxExportsPerHr": 6, "MaxTokensPerHr": 6},
 
-	// Capture
-	v.SetDefault("Capture", CaptureOptions{
-		OutputDir:       "captures",
-		CaptureSign:     true,
-		CaptureEntrance: true,
-		CaptureChannel:  true,
-	})
+		"Screenshots": {"Enabled": true, "Host": "127.0.0.1", "Port": 8080, "OutputDir": "screenshots", "UploadQuality": 100},
 
-	// DebugOptions (dot-notation for per-field merge)
-	v.SetDefault("DebugOptions.MaxHexdumpLength", 256)
-	v.SetDefault("DebugOptions.DivaOverride", -1)
-	v.SetDefault("DebugOptions.FestaOverride", -1)
-	v.SetDefault("DebugOptions.AutoQuestBackport", true)
-	v.SetDefault("DebugOptions.CapLink", CapLinkOptions{
-		Values: []uint16{51728, 20000, 51729, 1, 20000},
-		Port:   80,
-	})
+		"Capture": {"OutputDir": "captures", "CaptureSign": true, "CaptureEntrance": true, "CaptureChannel": true},
 
-	// GameplayOptions (dot-notation — critical to avoid zeroing multipliers)
-	v.SetDefault("GameplayOptions.MaxFeatureWeapons", 1)
-	v.SetDefault("GameplayOptions.MaximumNP", 100000)
-	v.SetDefault("GameplayOptions.MaximumRP", uint16(50000))
-	v.SetDefault("GameplayOptions.RPAccrualNormalSeconds", 1800)
-	v.SetDefault("GameplayOptions.RPAccrualCafeSeconds", 900)
-	v.SetDefault("GameplayOptions.MaximumFP", uint32(120000))
-	v.SetDefault("GameplayOptions.TreasureHuntExpiry", uint32(604800))
-	v.SetDefault("GameplayOptions.BoostTimeDuration", 7200)
-	v.SetDefault("GameplayOptions.ClanMealDuration", 3600)
-	v.SetDefault("GameplayOptions.ClanMemberLimits", [][]uint8{{0, 30}, {3, 40}, {7, 50}, {10, 60}})
-	v.SetDefault("GameplayOptions.BonusQuestAllowance", uint32(3))
-	v.SetDefault("GameplayOptions.DailyQuestAllowance", uint32(1))
-	v.SetDefault("GameplayOptions.RegularRavienteMaxPlayers", uint8(8))
-	v.SetDefault("GameplayOptions.ViolentRavienteMaxPlayers", uint8(8))
-	v.SetDefault("GameplayOptions.BerserkRavienteMaxPlayers", uint8(32))
-	v.SetDefault("GameplayOptions.ExtremeRavienteMaxPlayers", uint8(32))
-	v.SetDefault("GameplayOptions.SmallBerserkRavienteMaxPlayers", uint8(8))
-	v.SetDefault("GameplayOptions.GUrgentRate", float64(0.10))
-	// All reward multipliers default to 1.0 — without this, Go's zero value
-	// (0.0) would zero out all quest rewards for minimal configs.
-	for _, key := range []string{
-		"GCPMultiplier", "HRPMultiplier", "HRPMultiplierNC",
-		"SRPMultiplier", "SRPMultiplierNC", "GRPMultiplier", "GRPMultiplierNC",
-		"GSRPMultiplier", "GSRPMultiplierNC", "ZennyMultiplier", "ZennyMultiplierNC",
-		"GZennyMultiplier", "GZennyMultiplierNC", "MaterialMultiplier", "MaterialMultiplierNC",
-		"GMaterialMultiplier", "GMaterialMultiplierNC",
-	} {
-		v.SetDefault("GameplayOptions."+key, float64(1.0))
-	}
-	v.SetDefault("GameplayOptions.MezFesSoloTickets", uint32(5))
-	v.SetDefault("GameplayOptions.MezFesGroupTickets", uint32(1))
-	v.SetDefault("GameplayOptions.MezFesDuration", 172800)
-
-	// Discord
-	v.SetDefault("Discord.RelayChannel.MaxMessageLength", 183)
-
-	// API.PatchTree — dot-notation for the same reason as BinSync below.
-	v.SetDefault("API.PatchTree.Enabled", false)
-	v.SetDefault("API.PatchTree.Root", "patch")
-
-	// BinSync — dot-notation so a user setting only BinSync.Enabled doesn't
-	// zero out ManifestURL (same reasoning as DebugOptions/GameplayOptions).
-	v.SetDefault("BinSync.Enabled", false)
-	v.SetDefault("BinSync.ManifestURL", "")
-
-	// Discord administration commands are off until an operator issues a key.
-	v.SetDefault("Discord.AdminAPIKey", "")
-	v.SetDefault("Discord.AdminAPIURL", "")
-	v.SetDefault("Discord.AdminRoleIDs", []string{})
-
-	// Metrics are off unless scraped from inside a trusted network.
-	v.SetDefault("Prometheus.Enabled", false)
-
-	// Session actions: the two risky ones stay off unless the operator says so.
-	v.SetDefault("SessionActions.Enabled", true)
-	v.SetDefault("SessionActions.AllowKeyQuest", false)
-	v.SetDefault("SessionActions.AllowTeleport", false)
-
-	// Commands (whole-struct default — replaced entirely if user provides any)
-	v.SetDefault("Commands", []Command{
-		{Name: "Help", Enabled: true, Description: "Show enabled chat commands", Prefix: "help"},
-		{Name: "Rights", Enabled: false, Description: "Overwrite the Rights value on your account", Prefix: "rights"},
-		{Name: "Raviente", Enabled: true, Description: "Various Raviente siege commands", Prefix: "ravi"},
-		{Name: "Teleport", Enabled: false, Description: "Teleport to specified coordinates", Prefix: "tele"},
-		{Name: "Reload", Enabled: true, Description: "Reload all players in your Land", Prefix: "reload"},
-		{Name: "KeyQuest", Enabled: false, Description: "Overwrite your HR Key Quest progress", Prefix: "kqf"},
-		{Name: "Course", Enabled: true, Description: "Toggle Courses on your account", Prefix: "course"},
-		{Name: "PSN", Enabled: true, Description: "Link a PlayStation Network ID to your account", Prefix: "psn"},
-		{Name: "Discord", Enabled: true, Description: "Generate a token to link your Discord account", Prefix: "discord"},
-		{Name: "Ban", Enabled: false, Description: "Ban/Temp Ban a user", Prefix: "ban"},
-		{Name: "Timer", Enabled: true, Description: "Toggle the Quest timer", Prefix: "timer"},
-		{Name: "Playtime", Enabled: true, Description: "Show your playtime", Prefix: "playtime"},
-		{Name: "Language", Enabled: true, Description: "Show or change your preferred language (en|jp|fr|es|zh)", Prefix: "lang"},
-	})
-
-	// Courses
-	v.SetDefault("Courses", []Course{
-		{Name: "HunterLife", Enabled: true},
-		{Name: "Extra", Enabled: true},
-		{Name: "Premium", Enabled: true},
-		{Name: "Assist", Enabled: false},
-		{Name: "N", Enabled: false},
-		{Name: "Hiden", Enabled: false},
-		{Name: "HunterSupport", Enabled: false},
-		{Name: "NBoost", Enabled: false},
-		{Name: "NetCafe", Enabled: true},
-		{Name: "HLRenewing", Enabled: true},
-		{Name: "EXRenewing", Enabled: true},
-	})
-
-	// Database (Password deliberately has no default)
-	v.SetDefault("Database.Host", "localhost")
-	v.SetDefault("Database.Port", 5432)
-	v.SetDefault("Database.User", "postgres")
-	v.SetDefault("Database.Database", "erupe")
-
-	// Sign server
-	v.SetDefault("Sign.Enabled", true)
-	v.SetDefault("Sign.Port", 53312)
-
-	// API server
-	v.SetDefault("API.Enabled", true)
-	v.SetDefault("API.Port", 8080)
-	v.SetDefault("API.LandingPage", LandingPage{
-		Enabled: true,
-		Title:   "My Frontier Server",
-		Content: "<p>Welcome! Server is running.</p>",
-	})
-
-	// Channel server
-	v.SetDefault("Channel.Enabled", true)
-
-	// Entrance server
-	v.SetDefault("Entrance.Enabled", true)
-	v.SetDefault("Entrance.Port", uint16(53310))
-	boolTrue := true
-	v.SetDefault("Entrance.Entries", []EntranceServerInfo{
-		{
-			Name: "Newbie", Type: 3, Recommended: 2,
-			Channels: []EntranceChannelInfo{
-				{Port: 54001, MaxPlayers: 100, Enabled: &boolTrue},
-				{Port: 54002, MaxPlayers: 100, Enabled: &boolTrue},
-			},
+		"DebugOptions": {
+			"MaxHexdumpLength": 256,
+			"DivaOverride": -1,
+			"FestaOverride": -1,
+			"AutoQuestBackport": true,
+			"CapLink": {"Values": [51728, 20000, 51729, 1, 20000], "Port": 80}
 		},
-		{
-			Name: "Normal", Type: 1,
-			Channels: []EntranceChannelInfo{
-				{Port: 54003, MaxPlayers: 100, Enabled: &boolTrue},
-				{Port: 54004, MaxPlayers: 100, Enabled: &boolTrue},
-			},
+
+		"GameplayOptions": {
+			"MaxFeatureWeapons": 1,
+			"MaximumNP": 100000,
+			"MaximumRP": 50000,
+			"RPAccrualNormalSeconds": 1800,
+			"RPAccrualCafeSeconds": 900,
+			"MaximumFP": 120000,
+			"TreasureHuntExpiry": 604800,
+			"BoostTimeDuration": 7200,
+			"ClanMealDuration": 3600,
+			"ClanMemberLimits": [[0, 30], [3, 40], [7, 50], [10, 60]],
+			"BonusQuestAllowance": 3,
+			"DailyQuestAllowance": 1,
+			"RegularRavienteMaxPlayers": 8,
+			"ViolentRavienteMaxPlayers": 8,
+			"BerserkRavienteMaxPlayers": 32,
+			"ExtremeRavienteMaxPlayers": 32,
+			"SmallBerserkRavienteMaxPlayers": 8,
+			"GUrgentRate": 0.10,
+			"GCPMultiplier": 1.0, "HRPMultiplier": 1.0, "HRPMultiplierNC": 1.0,
+			"SRPMultiplier": 1.0, "SRPMultiplierNC": 1.0, "GRPMultiplier": 1.0, "GRPMultiplierNC": 1.0,
+			"GSRPMultiplier": 1.0, "GSRPMultiplierNC": 1.0, "ZennyMultiplier": 1.0, "ZennyMultiplierNC": 1.0,
+			"GZennyMultiplier": 1.0, "GZennyMultiplierNC": 1.0, "MaterialMultiplier": 1.0, "MaterialMultiplierNC": 1.0,
+			"GMaterialMultiplier": 1.0, "GMaterialMultiplierNC": 1.0,
+			"MezFesSoloTickets": 5,
+			"MezFesGroupTickets": 1,
+			"MezFesDuration": 172800
 		},
-		{
-			Name: "Cities", Type: 2,
-			Channels: []EntranceChannelInfo{
-				{Port: 54005, MaxPlayers: 100, Enabled: &boolTrue},
-			},
+
+		"Discord": {"RelayChannel": {"MaxMessageLength": 183}, "AdminAPIKey": "", "AdminAPIURL": "", "AdminRoleIDs": []},
+
+		"API": {
+			"Enabled": true,
+			"Port": 8080,
+			"PatchTree": {"Enabled": false, "Root": "patch"},
+			"LandingPage": {"Enabled": true, "Title": "My Frontier Server", "Content": "<p>Welcome! Server is running.</p>"}
 		},
-		{
-			Name: "Tavern", Type: 4,
-			Channels: []EntranceChannelInfo{
-				{Port: 54006, MaxPlayers: 100, Enabled: &boolTrue},
-			},
-		},
-		{
-			Name: "Return", Type: 5,
-			Channels: []EntranceChannelInfo{
-				{Port: 54007, MaxPlayers: 100, Enabled: &boolTrue},
-			},
-		},
-		{
-			Name: "MezFes", Type: 6, Recommended: 6,
-			Channels: []EntranceChannelInfo{
-				{Port: 54008, MaxPlayers: 100, Enabled: &boolTrue},
-			},
-		},
-	})
+
+		"BinSync": {"Enabled": false, "ManifestURL": ""},
+
+		"Prometheus": {"Enabled": false},
+
+		"SessionActions": {"Enabled": true, "AllowKeyQuest": false, "AllowTeleport": false},
+
+		"Commands": [
+			{"Name": "Help", "Enabled": true, "Description": "Show enabled chat commands", "Prefix": "help"},
+			{"Name": "Rights", "Enabled": false, "Description": "Overwrite the Rights value on your account", "Prefix": "rights"},
+			{"Name": "Raviente", "Enabled": true, "Description": "Various Raviente siege commands", "Prefix": "ravi"},
+			{"Name": "Teleport", "Enabled": false, "Description": "Teleport to specified coordinates", "Prefix": "tele"},
+			{"Name": "Reload", "Enabled": true, "Description": "Reload all players in your Land", "Prefix": "reload"},
+			{"Name": "KeyQuest", "Enabled": false, "Description": "Overwrite your HR Key Quest progress", "Prefix": "kqf"},
+			{"Name": "Course", "Enabled": true, "Description": "Toggle Courses on your account", "Prefix": "course"},
+			{"Name": "PSN", "Enabled": true, "Description": "Link a PlayStation Network ID to your account", "Prefix": "psn"},
+			{"Name": "Discord", "Enabled": true, "Description": "Generate a token to link your Discord account", "Prefix": "discord"},
+			{"Name": "Ban", "Enabled": false, "Description": "Ban/Temp Ban a user", "Prefix": "ban"},
+			{"Name": "Timer", "Enabled": true, "Description": "Toggle the Quest timer", "Prefix": "timer"},
+			{"Name": "Playtime", "Enabled": true, "Description": "Show your playtime", "Prefix": "playtime"},
+			{"Name": "Language", "Enabled": true, "Description": "Show or change your preferred language (en|jp|fr|es|zh)", "Prefix": "lang"}
+		],
+
+		"Courses": [
+			{"Name": "HunterLife", "Enabled": true},
+			{"Name": "Extra", "Enabled": true},
+			{"Name": "Premium", "Enabled": true},
+			{"Name": "Assist", "Enabled": false},
+			{"Name": "N", "Enabled": false},
+			{"Name": "Hiden", "Enabled": false},
+			{"Name": "HunterSupport", "Enabled": false},
+			{"Name": "NBoost", "Enabled": false},
+			{"Name": "NetCafe", "Enabled": true},
+			{"Name": "HLRenewing", "Enabled": true},
+			{"Name": "EXRenewing", "Enabled": true}
+		],
+
+		"Database": {"Host": "localhost", "Port": 5432, "User": "postgres", "Database": "erupe"},
+
+		"Sign": {"Enabled": true, "Port": 53312},
+
+		"Channel": {"Enabled": true},
+
+		"Entrance": {
+			"Enabled": true,
+			"Port": 53310,
+			"Entries": [
+				{"Name": "Newbie", "Type": 3, "Recommended": 2, "Channels": [
+					{"Port": 54001, "MaxPlayers": 100, "Enabled": true},
+					{"Port": 54002, "MaxPlayers": 100, "Enabled": true}
+				]},
+				{"Name": "Normal", "Type": 1, "Channels": [
+					{"Port": 54003, "MaxPlayers": 100, "Enabled": true},
+					{"Port": 54004, "MaxPlayers": 100, "Enabled": true}
+				]},
+				{"Name": "Cities", "Type": 2, "Channels": [
+					{"Port": 54005, "MaxPlayers": 100, "Enabled": true}
+				]},
+				{"Name": "Tavern", "Type": 4, "Channels": [
+					{"Port": 54006, "MaxPlayers": 100, "Enabled": true}
+				]},
+				{"Name": "Return", "Type": 5, "Channels": [
+					{"Port": 54007, "MaxPlayers": 100, "Enabled": true}
+				]},
+				{"Name": "MezFes", "Type": 6, "Recommended": 6, "Channels": [
+					{"Port": 54008, "MaxPlayers": 100, "Enabled": true}
+				]}
+			]
+		}
+	}`)
 }
 
-// LoadConfig loads config.{json,yaml,toml,…} from the working directory.
+// LoadConfig loads config.json from the working directory, merged over the
+// defaults: a minimal file (just database credentials) produces a fully
+// working server.
 func LoadConfig() (*Config, error) {
-	v := viper.GetViper()
-	v.SetConfigName("config")
-	v.AddConfigPath(".")
-
-	registerDefaults(v)
-
-	if err := v.ReadInConfig(); err != nil {
-		return nil, err
-	}
-	c, err := decode(v)
+	data, err := os.ReadFile("config.json")
 	if err != nil {
 		return nil, err
 	}
-	c.FilePath = v.ConfigFileUsed()
-	if data, err := os.ReadFile(c.FilePath); err == nil {
-		c.FileData = data
+	c, err := DecodeJSON(data)
+	if err != nil {
+		return nil, err
 	}
-
-	c.resolvedBinPath = ResolveBinPath(c.BinPath)
+	c.FilePath = "config.json"
+	c.FileData = data
 
 	c.resolvedBinPath = ResolveBinPath(c.BinPath)
 
@@ -784,30 +754,25 @@ func LoadConfig() (*Config, error) {
 
 // DecodeJSON decodes a config.json document the way LoadConfig decodes the
 // file on disk (defaults, validation, client mode), without touching the
-// global Viper instance or the network. The config editor uses it to check
-// a candidate file before writing it, and to read the values it holds.
+// filesystem or the network. The config editor uses it to check a candidate
+// file before writing it, and to read the values it holds.
+//
+// The operator's document is decoded over the defaults into the same struct,
+// which is how a key they leave out keeps its default while a key they set
+// replaces it.
 func DecodeJSON(data []byte) (*Config, error) {
-	v := viper.New()
-	v.SetConfigType("json")
-	registerDefaults(v)
-	if err := v.ReadConfig(bytes.NewReader(data)); err != nil {
+	c := &Config{}
+	if err := json.Unmarshal(defaultConfigJSON(), c); err != nil {
+		return nil, fmt.Errorf("decoding config defaults: %w", err)
+	}
+	if err := json.Unmarshal(data, c); err != nil {
 		return nil, err
 	}
-	return decode(v)
-}
 
-// decode unmarshals v into a Config and applies the rules that do not
-// depend on the machine: option validation and client mode resolution.
-func decode(v *viper.Viper) (*Config, error) {
-	// Validate these new keys before weak decoding can truncate fractional values
-	// or coerce strings/bools. Keep decoding of existing options unchanged.
-	for _, key := range []string{"GameplayOptions.RPAccrualNormalSeconds", "GameplayOptions.RPAccrualCafeSeconds"} {
-		if err := validateRPAccrualSeconds(key, v.Get(key)); err != nil {
-			return nil, err
-		}
+	if err := validateRPAccrualSeconds("GameplayOptions.RPAccrualNormalSeconds", c.GameplayOptions.RPAccrualNormalSeconds); err != nil {
+		return nil, err
 	}
-	c := &Config{}
-	if err := v.Unmarshal(c); err != nil {
+	if err := validateRPAccrualSeconds("GameplayOptions.RPAccrualCafeSeconds", c.GameplayOptions.RPAccrualCafeSeconds); err != nil {
 		return nil, err
 	}
 
@@ -832,21 +797,11 @@ func decode(v *viper.Viper) (*Config, error) {
 	return c, nil
 }
 
-// Use a portable positive integer range, including on 32-bit server builds.
-func validateRPAccrualSeconds(key string, value interface{}) error {
-	v := reflect.ValueOf(value)
-	var n float64
-	switch v.Kind() {
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		n = float64(v.Int())
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		n = float64(v.Uint())
-	case reflect.Float32, reflect.Float64:
-		n = v.Float()
-	default:
-		return fmt.Errorf("%s must be an integer number of seconds between 1 and 2147483647", key)
-	}
-	if math.IsNaN(n) || math.IsInf(n, 0) || n < 1 || n > math.MaxInt32 || n != math.Trunc(n) {
+// validateRPAccrualSeconds rejects a value outside [1, MaxInt32]. The field is
+// decoded into an int, so a fraction, a string or a boolean already fails with
+// an error naming the field; this checks the range.
+func validateRPAccrualSeconds(key string, n int) error {
+	if n < 1 || n > math.MaxInt32 {
 		return fmt.Errorf("%s must be an integer number of seconds between 1 and 2147483647", key)
 	}
 	return nil

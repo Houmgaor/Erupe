@@ -41,6 +41,12 @@
     "RawEnabled": false,
     "OutputDir": "save-backups"
   },
+  "SavedataBackups": {
+    "Enabled": true,
+    "Interval": "3h",
+    "MaxPerChar": 20,
+    "MaxAgeDays": 30
+  },
   "Capture": {
     "Enabled": false,
     "OutputDir": "captures",

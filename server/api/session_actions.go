@@ -8,7 +8,6 @@ import (
 
 	"erupe-ce/server/gamecontrol"
 
-	"github.com/gorilla/mux"
 	"go.uber.org/zap"
 )
 
@@ -91,7 +90,7 @@ func (s *APIServer) AdminReloadStage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	port, err := strconv.ParseUint(mux.Vars(r)["port"], 10, 16)
+	port, err := strconv.ParseUint(param(r, "port"), 10, 16)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Invalid channel port")
 		return
@@ -124,7 +123,7 @@ func (s *APIServer) AdminSetCourse(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	userID, err := strconv.ParseUint(mux.Vars(r)["id"], 10, 32)
+	userID, err := strconv.ParseUint(param(r, "id"), 10, 32)
 	if err != nil || userID == 0 {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Invalid user id")
 		return
@@ -251,10 +250,9 @@ type controlWithSessions interface {
 // parseCharID reads the {charID} path variable, or {id} on the character
 // routes, which follow the existing /v2/admin/characters/{id} naming.
 func parseCharID(w http.ResponseWriter, r *http.Request) (uint32, bool) {
-	vars := mux.Vars(r)
-	raw := vars["charID"]
+	raw := param(r, "charID")
 	if raw == "" {
-		raw = vars["id"]
+		raw = param(r, "id")
 	}
 	id, err := strconv.ParseUint(raw, 10, 32)
 	if err != nil || id == 0 {

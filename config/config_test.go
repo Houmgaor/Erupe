@@ -5,8 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/spf13/viper"
 )
 
 // TestModeString tests the versionStrings array content
@@ -796,8 +794,6 @@ func TestHasQuestData_SkipsSubdirectories(t *testing.T) {
 // directory per request: on a legacy install that scans bin/quests, tens of
 // thousands of files, on every quest load (#38).
 func TestLoadConfig_ResolvesBinPathOnce(t *testing.T) {
-	viper.Reset()
-	t.Cleanup(viper.Reset)
 	origDir, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)

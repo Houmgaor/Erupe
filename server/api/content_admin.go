@@ -11,7 +11,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/gorilla/mux"
 	"go.uber.org/zap"
 )
 
@@ -42,8 +41,8 @@ const maxItemShopRows = 256
 
 // shopScope parses the {shopType}/{shopID} pair shared by the shop routes.
 func shopScope(r *http.Request) (uint8, uint32, bool) {
-	shopType, errT := strconv.ParseUint(mux.Vars(r)["shopType"], 10, 8)
-	shopID, errID := strconv.ParseUint(mux.Vars(r)["shopID"], 10, 32)
+	shopType, errT := strconv.ParseUint(param(r, "shopType"), 10, 8)
+	shopID, errID := strconv.ParseUint(param(r, "shopID"), 10, 32)
 	if errT != nil || errID != nil {
 		return 0, 0, false
 	}
@@ -172,7 +171,7 @@ func (s *APIServer) AdminUpdateShopItem(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, "invalid_request", "shopType must be 0-255 and shopID a number")
 		return
 	}
-	id64, err := strconv.ParseUint(mux.Vars(r)["id"], 10, 32)
+	id64, err := strconv.ParseUint(param(r, "id"), 10, 32)
 	if err != nil || id64 == 0 {
 		writeError(w, http.StatusBadRequest, "invalid_request", "id must be a number")
 		return
@@ -234,7 +233,7 @@ func (s *APIServer) AdminDeleteShopItem(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, "invalid_request", "shopType must be 0-255 and shopID a number")
 		return
 	}
-	id64, err := strconv.ParseUint(mux.Vars(r)["id"], 10, 32)
+	id64, err := strconv.ParseUint(param(r, "id"), 10, 32)
 	if err != nil || id64 == 0 {
 		writeError(w, http.StatusBadRequest, "invalid_request", "id must be a number")
 		return
@@ -320,7 +319,7 @@ func (s *APIServer) AdminListEventQuests(w http.ResponseWriter, r *http.Request)
 // update of one row. The start time shifts the whole rotation for that row;
 // active/inactive days set its period.
 func (s *APIServer) AdminUpdateEventQuest(w http.ResponseWriter, r *http.Request) {
-	id64, err := strconv.ParseUint(mux.Vars(r)["id"], 10, 32)
+	id64, err := strconv.ParseUint(param(r, "id"), 10, 32)
 	if err != nil || id64 == 0 {
 		writeError(w, http.StatusBadRequest, "invalid_request", "id must be a number")
 		return
