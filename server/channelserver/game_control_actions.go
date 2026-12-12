@@ -279,12 +279,18 @@ func resolveCourse(name string) (mhfcourse.Course, bool) {
 
 // courseEnabledInConfig reports whether the operator allowed the course,
 // matching the check the in-game command does.
+// A numeric slot with no alias (13-19, 0, 30, 31) cannot be named in the
+// config, so it is never enabled.
 func courseEnabledInConfig(c *cfg.Config, course mhfcourse.Course) bool {
+	aliases := course.Aliases()
+	if len(aliases) == 0 {
+		return false
+	}
 	for _, allowed := range c.Courses {
 		if !allowed.Enabled {
 			continue
 		}
-		if strings.EqualFold(allowed.Name, course.Aliases()[0]) {
+		if strings.EqualFold(allowed.Name, aliases[0]) {
 			return true
 		}
 	}
