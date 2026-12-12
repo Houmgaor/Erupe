@@ -134,6 +134,18 @@ func (s *APIServer) registerAdminRoutes(v2 *mux.Router) {
 	content := admin.PathPrefix("").Subrouter()
 	content.Use(s.RequireScope(ScopeAdminContent))
 	content.HandleFunc("/content/reload", s.AdminReloadContent).Methods("POST")
+
+	// Shop and event-quest editing (#16). Same scope as a content reload
+	// because it is the same job one row at a time: an operator who may
+	// rewrite a content file may change what it would have said.
+	content.HandleFunc("/shops/{shopType:[0-9]+}/{shopID:[0-9]+}", s.AdminListShop).Methods("GET")
+	content.HandleFunc("/shops/{shopType:[0-9]+}/{shopID:[0-9]+}", s.AdminCreateShopItem).Methods("POST")
+	content.HandleFunc("/shops/{shopType:[0-9]+}/{shopID:[0-9]+}/{id:[0-9]+}", s.AdminUpdateShopItem).Methods("PATCH")
+	content.HandleFunc("/shops/{shopType:[0-9]+}/{shopID:[0-9]+}/{id:[0-9]+}", s.AdminDeleteShopItem).Methods("DELETE")
+
+	content.HandleFunc("/event-quests", s.AdminListEventQuests).Methods("GET")
+	content.HandleFunc("/event-quests/reset", s.AdminResetEventQuests).Methods("POST")
+	content.HandleFunc("/event-quests/{id:[0-9]+}", s.AdminUpdateEventQuest).Methods("PATCH")
 }
 
 // sessionActionsEnabled answers 403 when the operator switched session actions

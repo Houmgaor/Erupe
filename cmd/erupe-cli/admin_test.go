@@ -59,6 +59,25 @@ func adminAPIServer(t *testing.T) (*httptest.Server, *[]recordedCall) {
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{"id": 3})
 		case r.URL.Path == "/v2/admin/distributions" && r.Method == http.MethodGet:
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{"distributions": []interface{}{}})
+		case r.URL.Path == "/v2/admin/shops/8/1" && r.Method == http.MethodGet:
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"shopType": 8, "shopID": 1, "maxItemRows": 256, "truncated": false,
+				"items": []map[string]interface{}{
+					{"id": 100, "itemId": 5, "cost": 10, "quantity": 1, "minHr": 3, "storeLevel": nil},
+				},
+			})
+		case strings.HasPrefix(r.URL.Path, "/v2/admin/shops/") && (r.Method == http.MethodPost || r.Method == http.MethodPatch):
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"id": 200, "itemId": 42, "cost": 300, "quantity": 2})
+		case strings.HasPrefix(r.URL.Path, "/v2/admin/shops/") && r.Method == http.MethodDelete:
+			w.WriteHeader(http.StatusNoContent)
+		case r.URL.Path == "/v2/admin/event-quests" && r.Method == http.MethodGet:
+			_ = json.NewEncoder(w).Encode([]map[string]interface{}{
+				{"id": 1, "questType": 1, "questId": 500, "startTime": "2026-01-05T00:00:00Z", "activeDays": 7, "inactiveDays": 0},
+			})
+		case r.URL.Path == "/v2/admin/event-quests/reset":
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"startTime": "2026-03-02T10:00:00Z", "rows": 3})
+		case strings.HasPrefix(r.URL.Path, "/v2/admin/event-quests/"):
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"id": 1})
 		case r.URL.Path == "/v2/admin/events/festa" && r.Method == http.MethodDelete:
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{"removed": 2})
 		case r.URL.Path == "/v2/admin/content/reload":
@@ -291,5 +310,99 @@ func TestCLIKeyCreateJSON(t *testing.T) {
 	}
 	if parsed["token"] != "erupe_secrettokenvalue" {
 		t.Errorf("json token = %v", parsed["token"])
+	}
+}
+
+func TestCLIShopListAndWarn(t *testing.T) {
+	srv, calls := adminAPIServer(t)
+	code, out, e := runCLI(t, srv, "shop", "list", "8/1")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, e)
+	}
+	if !strings.Contains(out, "100") || !strings.Contains(out, "5") {
+		t.Errorf("out = %q", out)
+	}
+	if len(*calls) != 1 || (*calls)[0].Path != "/v2/admin/shops/8/1" {
+		t.Fatalf("calls = %+v", *calls)
+	}
+}
+
+func TestCLIShopAddSetDelete(t *testing.T) {
+	srv, calls := adminAPIServer(t)
+	if code, _, e := runCLI(t, srv, "shop", "add", "8/1", "--id", "200", "--item", "42", "--cost", "300"); code != 0 {
+		t.Fatalf("add: %d %s", code, e)
+	}
+	if code, _, e := runCLI(t, srv, "shop", "set", "8/1", "--id", "200", "--cost", "250"); code != 0 {
+		t.Fatalf("set: %d %s", code, e)
+	}
+	if code, _, e := runCLI(t, srv, "shop", "delete", "8/1", "--id", "200"); code != 0 {
+		t.Fatalf("delete: %d %s", code, e)
+	}
+
+	want := []struct{ method, path string }{
+		{http.MethodPost, "/v2/admin/shops/8/1"},
+		{http.MethodPatch, "/v2/admin/shops/8/1/200"},
+		{http.MethodDelete, "/v2/admin/shops/8/1/200"},
+	}
+	for i, w := range want {
+		got := (*calls)[i]
+		if got.Method != w.method || got.Path != w.path {
+			t.Errorf("call %d = %s %s, want %s %s", i, got.Method, got.Path, w.method, w.path)
+		}
+	}
+	// A PATCH must only carry what was asked for, not zeroed fields.
+	patch := (*calls)[1].Body
+	if patch["cost"] != float64(250) {
+		t.Errorf("patch body = %v", patch)
+	}
+	if _, sent := patch["itemId"]; sent {
+		t.Errorf("patch sent an unchanged field: %v", patch)
+	}
+}
+
+func TestCLIShopRequiresIDs(t *testing.T) {
+	srv, _ := adminAPIServer(t)
+	if code, _, _ := runCLI(t, srv, "shop", "add", "8/1", "--item", "42"); code != 2 {
+		t.Errorf("add without --id: %d, want 2", code)
+	}
+	if code, _, _ := runCLI(t, srv, "shop", "list", "abc"); code != 2 {
+		t.Errorf("bad tab: %d, want 2", code)
+	}
+	if code, _, _ := runCLI(t, srv, "shop", "set", "8/1", "--cost", "1"); code != 2 {
+		t.Errorf("set without --id: %d, want 2", code)
+	}
+}
+
+func TestCLIEventQuestListSetReset(t *testing.T) {
+	srv, calls := adminAPIServer(t)
+	if code, out, e := runCLI(t, srv, "eventquest", "list"); code != 0 || !strings.Contains(out, "500") {
+		t.Fatalf("list: %d %s / %s", code, out, e)
+	}
+	if code, _, e := runCLI(t, srv, "eventquest", "set", "--id", "1", "--active", "3"); code != 0 {
+		t.Fatalf("set: %d %s", code, e)
+	}
+	code, out, e := runCLI(t, srv, "eventquest", "reset")
+	if code != 0 || !strings.Contains(out, "3 row(s)") {
+		t.Fatalf("reset: %d %s / %s", code, out, e)
+	}
+
+	if got := (*calls)[1]; got.Method != http.MethodPatch || got.Path != "/v2/admin/event-quests/1" {
+		t.Errorf("set call = %+v", got)
+	}
+	if got := (*calls)[1].Body["activeDays"]; got != float64(3) {
+		t.Errorf("activeDays = %v", got)
+	}
+	if got := (*calls)[2]; got.Method != http.MethodPost || got.Path != "/v2/admin/event-quests/reset" {
+		t.Errorf("reset call = %+v", got)
+	}
+}
+
+func TestCLIEventQuestSetNeedsChange(t *testing.T) {
+	srv, _ := adminAPIServer(t)
+	if code, _, _ := runCLI(t, srv, "eventquest", "set", "--id", "1"); code != 2 {
+		t.Errorf("no change: %d, want 2", code)
+	}
+	if code, _, _ := runCLI(t, srv, "eventquest", "set", "--active", "3"); code != 2 {
+		t.Errorf("no --id: %d, want 2", code)
 	}
 }
