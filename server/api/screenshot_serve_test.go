@@ -61,10 +61,7 @@ func TestScreenShotGetServesUploadedImage(t *testing.T) {
 	}
 }
 
-// TestScreenShotGetMissingImage pins what a client gets for an unknown token:
-// verifyPath fails (EvalSymlinks on a missing file), the error is only logged,
-// and the response goes out empty. A 404 would say more, but changing it is a
-// client-facing behaviour change, not a test detail.
+// TestScreenShotGetMissingImage verifies that an unknown token answers 404.
 func TestScreenShotGetMissingImage(t *testing.T) {
 	s, srv := screenshotServer(t)
 	s.erupeConfig.Screenshots.OutputDir = t.TempDir()
@@ -75,11 +72,11 @@ func TestScreenShotGetMissingImage(t *testing.T) {
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	if body := clip(resp.Body); body != "" {
-		t.Errorf("missing image should answer with an empty body, got %q", body)
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("status = %d, want 404", resp.StatusCode)
 	}
-	if resp.StatusCode != http.StatusOK {
-		t.Logf("status is now %d (was 200 with an empty body); update this test if intentional", resp.StatusCode)
+	if ct := resp.Header.Get("Content-Type"); ct == "image/jpeg" {
+		t.Errorf("missing image must not be served as image/jpeg")
 	}
 }
 
