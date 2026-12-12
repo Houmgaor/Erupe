@@ -410,7 +410,7 @@ func TestCovD_AdminUpdateUserAllFieldsAndLists(t *testing.T) {
 	if len(audit.entries) != 3 || audit.entries[0].Action != "set op" || audit.entries[2].Action != "set language" {
 		t.Fatalf("audit = %+v", audit.entries)
 	}
-	if a := audit.entries[0]; a.ActorID == nil || *a.ActorID != 1 || !strings.Contains(a.Detail, "op=true") {
+	if a := audit.entries[0]; a.ActorID == nil || *a.ActorID != 1 || a.Target != "user=2" || a.Detail != "op=true" {
 		t.Errorf("audit entry = %+v", a)
 	}
 
@@ -487,17 +487,36 @@ func TestCovD_ZapFieldScalarKinds(t *testing.T) {
 	}{
 		{zap.Int("n", -3), "-3", true},
 		{zap.Uint64("u", 7), "7", true},
-		{zap.Float64("f", 1.5), "", true},
+		{zap.Uint32("user", 42), "42", true},
+		{zap.Uint16("id", 9), "9", true},
+		{zap.Uint8("shopType", 3), "3", true},
+		{zap.Int32("i32", -5), "-5", true},
+		{zap.Float64("f", 1.5), "1.5", true},
 		{zap.Bool("b", false), "false", true},
 		{zap.String("s", "v"), "v", true},
 		{zap.String("s", ""), "", false},
+		{zap.Time("until", time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)), "2026-01-02T03:04:05Z", true},
+		{zap.Duration("d", 90*time.Second), "1m30s", true},
 		{zap.Error(errors.New("x")), "", false},
+		{zap.Strings("list", []string{"a"}), "", false},
 	}
 	for _, tc := range cases {
 		got, ok := zapFieldScalar(tc.f)
-		if ok != tc.ok || (tc.want != "" && got != tc.want) {
+		if ok != tc.ok || got != tc.want {
 			t.Errorf("%s: got %q %v, want %q %v", tc.f.Key, got, ok, tc.want, tc.ok)
 		}
+	}
+}
+
+func TestCovD_AuditFieldsTargetAndDetail(t *testing.T) {
+	target, detail := auditFields([]zapcore.Field{
+		zap.Error(errors.New("ignored")),
+		zap.Uint32("user", 2),
+		zap.Bool("op", true),
+		zap.Uint8("shopType", 4),
+	})
+	if target != "user=2" || detail != "op=true shopType=4" {
+		t.Errorf("auditFields = %q / %q, want user=2 / op=true shopType=4", target, detail)
 	}
 }
 
