@@ -27,6 +27,8 @@ func newTestRouter(s *APIServer) *mux.Router {
 	r.HandleFunc("/character/create", s.CreateCharacter).Methods("POST")
 	r.HandleFunc("/character/delete", s.DeleteCharacter).Methods("POST")
 	r.HandleFunc("/character/export", s.ExportSave).Methods("POST")
+	r.HandleFunc("/api/ss/bbs/upload.php", s.ScreenShot)
+	r.HandleFunc("/api/ss/bbs/{id}", s.ScreenShotGet)
 	r.HandleFunc("/health", s.Health)
 	r.HandleFunc("/version", s.Version)
 

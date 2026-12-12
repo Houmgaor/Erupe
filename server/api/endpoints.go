@@ -621,11 +621,15 @@ func (s *APIServer) IssueImportToken(w http.ResponseWriter, r *http.Request) {
 func (s *APIServer) ScreenShotGet(w http.ResponseWriter, r *http.Request) {
 	// Get the 'id' parameter from the URL
 	token := mux.Vars(r)["id"]
-	var tokenPattern = regexp.MustCompile(`[A-Za-z0-9]+`)
+	var tokenPattern = regexp.MustCompile(`^[A-Za-z0-9]+$`)
 
+	// Without the return, a refused token fell through and still served
+	// <token>.jpg when such a file existed, answering 400 with the image.
+	// The pattern is anchored: unanchored, it accepted a substring and let
+	// punctuation through to the file name.
 	if !tokenPattern.MatchString(token) || token == "" {
-		http.Error(w, "Not Valid Token", http.StatusBadRequest)
-
+		writeError(w, http.StatusBadRequest, "invalid_token", "Not Valid Token")
+		return
 	}
 	// Open the image file
 	safePath := s.erupeConfig.Screenshots.OutputDir
