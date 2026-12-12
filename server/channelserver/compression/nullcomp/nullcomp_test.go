@@ -91,12 +91,9 @@ func TestDecompress_WithoutHeader(t *testing.T) {
 			expectOriginal: true,
 		},
 		{
-			name: "data shorter than 16 bytes",
-			// When data is shorter than 16 bytes, Read returns what it can with err=nil
-			// Then n != len(header) returns nil, nil (not an error)
-			input:          []byte("Short"),
-			expectError:    false,
-			expectOriginal: false, // Returns empty slice
+			name:        "data shorter than 16 bytes",
+			input:       []byte("Short"),
+			expectError: true, // truncated: cannot even hold the header
 		},
 		{
 			name:        "empty data",
@@ -131,11 +128,9 @@ func TestDecompress_InvalidData(t *testing.T) {
 		expectErr bool
 	}{
 		{
-			name: "incomplete header",
-			// Less than 16 bytes: Read returns what it can (no error),
-			// but n != len(header) returns nil, nil
+			name:      "incomplete header",
 			input:     []byte("cmp\x20201"),
-			expectErr: false,
+			expectErr: true,
 		},
 		{
 			name:      "header with missing null count",
@@ -506,6 +501,14 @@ func BenchmarkDecompress(b *testing.B) {
 		_, err := Decompress(compressed)
 		if err != nil {
 			b.Fatal(err)
+		}
+	}
+}
+
+func TestDecompressWithLimit_ShortInput(t *testing.T) {
+	for _, in := range [][]byte{nil, {}, []byte("Short"), []byte("cmp\x20201")} {
+		if out, err := DecompressWithLimit(in, 1024); err == nil {
+			t.Errorf("DecompressWithLimit(%q) = %v, nil; want an error", in, out)
 		}
 	}
 }

@@ -11,11 +11,9 @@ func Decompress(compData []byte) ([]byte, error) {
 	r := bytes.NewReader(compData)
 
 	header := make([]byte, 16)
-	n, err := r.Read(header)
-	if err != nil {
-		return nil, err
-	} else if n != len(header) {
-		return nil, err
+	if _, err := io.ReadFull(r, header); err != nil {
+		// Shorter than the 16-byte header (or empty): truncated, not data.
+		return nil, fmt.Errorf("nullcomp: input shorter than header (%d bytes): %w", len(compData), err)
 	}
 
 	// Just return the data if it doesn't contain the cmp header.
@@ -57,11 +55,9 @@ func DecompressWithLimit(compData []byte, maxOutput int) ([]byte, error) {
 	r := bytes.NewReader(compData)
 
 	header := make([]byte, 16)
-	n, err := r.Read(header)
-	if err != nil {
-		return nil, err
-	} else if n != len(header) {
-		return nil, err
+	if _, err := io.ReadFull(r, header); err != nil {
+		// Shorter than the 16-byte header (or empty): truncated, not data.
+		return nil, fmt.Errorf("nullcomp: input shorter than header (%d bytes): %w", len(compData), err)
 	}
 
 	// Just return the data if it doesn't contain the cmp header.
