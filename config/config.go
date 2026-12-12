@@ -84,6 +84,7 @@ type Config struct {
 	DisableSaveIntegrityCheck bool     // Skip SHA-256 hash verification on load (needed for cross-server save transfers)
 	SavedataExport            SavedataExportOptions
 	SessionActions            SessionActionsOptions
+	Prometheus                PrometheusOptions
 	ClientMode                string
 	RealClientMode            Mode   `mapstructure:"-"` // Derived from ClientMode
 	QuestCacheExpiry          int    // Number of seconds to keep quest data cached
@@ -238,6 +239,16 @@ type SessionActionsOptions struct {
 	AllowTeleport bool
 }
 
+// PrometheusOptions controls the metrics endpoint (#53 phase 4).
+//
+// /metrics is scraped without a token because Prometheus cannot follow an OAuth
+// refresh; the switch is therefore the only gate. Leave it off, or put the API
+// port behind a reverse-proxy allow-list for /metrics, if it is reachable from
+// outside the host.
+type PrometheusOptions struct {
+	Enabled bool
+}
+
 type SavedataExportOptions struct {
 	Enabled         bool // Serve save exports to players at all
 	TokenTTL        int  // Validity of a self-service import token, in seconds (default 3600)
@@ -351,6 +362,17 @@ type Discord struct {
 	Enabled      bool
 	BotToken     string
 	RelayChannel DiscordRelay
+	// AdminAPIKey is a scoped operator API key (erupe_…) the administration
+	// slash commands use. Empty disables them. Create it with
+	// `erupe-cli key create --name discord --scope read:players ...`.
+	AdminAPIKey string
+	// AdminAPIURL is the base URL of the operator API for those commands.
+	// Empty means http://127.0.0.1:<API.Port> when the API runs in this process.
+	AdminAPIURL string
+	// AdminRoleIDs are Discord role IDs allowed to run the admin commands.
+	// Empty means no one: the API key still applies its own scopes, but a leak
+	// of the key alone is not enough to act.
+	AdminRoleIDs []string
 }
 
 type DiscordRelay struct {
@@ -604,6 +626,14 @@ func registerDefaults(v *viper.Viper) {
 	// zero out ManifestURL (same reasoning as DebugOptions/GameplayOptions).
 	v.SetDefault("BinSync.Enabled", false)
 	v.SetDefault("BinSync.ManifestURL", "")
+
+	// Discord administration commands are off until an operator issues a key.
+	v.SetDefault("Discord.AdminAPIKey", "")
+	v.SetDefault("Discord.AdminAPIURL", "")
+	v.SetDefault("Discord.AdminRoleIDs", []string{})
+
+	// Metrics are off unless scraped from inside a trusted network.
+	v.SetDefault("Prometheus.Enabled", false)
 
 	// Session actions: the two risky ones stay off unless the operator says so.
 	v.SetDefault("SessionActions.Enabled", true)

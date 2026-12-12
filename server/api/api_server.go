@@ -56,6 +56,11 @@ type APIServer struct {
 	// polling key does not update the database on every request.
 	touchMu sync.Mutex
 	touched map[int]time.Time
+
+	// metrics is built on first use (see ensureMetrics), so APIServer
+	// literals in tests keep working.
+	metricsOnce sync.Once
+	metrics     *apiMetrics
 }
 
 // rateLimitWindow is the period the save export limits are counted over.
@@ -100,6 +105,10 @@ func (s *APIServer) Start() error {
 
 	// Set up the routes responsible for serving the launcher HTML, serverlist, unique name check, and JP auth.
 	r := mux.NewRouter()
+
+	// Prometheus metrics (#53 phase 4). Always mounted; the handler answers 404
+	// unless Prometheus.Enabled is set, so enabling it needs no restart.
+	r.HandleFunc("/metrics", s.PrometheusMetrics).Methods("GET")
 
 	// Dashboard routes (before catch-all). The aggregate statistics page stays
 	// public: it carries no player names, character IDs or actions, and
