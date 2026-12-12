@@ -50,10 +50,37 @@ Usage:
 Commands:
   login --username USER [--password PASS]   Store an operator session token
   status                                     Show API health and version
+  version                                    Show the API version payload
   players                                    List connected players
+
+  key list|create|revoke                     Manage scoped API keys (recommended for scripts)
+
+  users [--q TEXT] [--limit N]               Search accounts
+  op <userID> on|off                         Grant or revoke operator rights
+  rights <userID> <mask>                     Set the in-game rights mask
+  ban <userID> [--expires RFC3339]           Ban (permanent without --expires)
+  unban <userID>                             Lift a ban
+
+  notice list [--all]                        List login notices
+  notice add --body TEXT [--expires RFC3339] Create a runtime notice
+  notice delete <id>                         Delete a notice
+
+  distribution list|get <id>                 List or show distributions
+  distribution add --items 123:1,456:2 ...   Create a gift distribution
+  distribution delete <id>                   Delete a distribution
+
+  event list                                 List running events
+  event start <festa|diva|vs|mezfes>         Start an event
+  event stop <festa|diva|vs|mezfes>          Stop an event
+
+  content reload                             Reload game-data content files
+  config show                                Show the editable configuration
+  audit [--limit N] [--actor ID]             Read the operator audit trail
+
   ravi status                                Show Raviente state per channel
   ravi start [--channel PORT]                Start the Great Slaying
   ravi stop [--channel PORT] [--force]       Reset the Great Slaying
+
   help                                       Show this help
 
 Configuration:
@@ -82,6 +109,32 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdPlayers(args[1:], stdout, stderr)
 	case "ravi":
 		return cmdRavi(args[1:], stdout, stderr)
+	case "key":
+		return cmdKey(args[1:], stdout, stderr)
+	case "version":
+		return cmdVersion(args[1:], stdout, stderr)
+	case "users":
+		return cmdUsers(args[1:], stdout, stderr)
+	case "op":
+		return cmdOp(args[1:], stdout, stderr)
+	case "rights":
+		return cmdRights(args[1:], stdout, stderr)
+	case "ban":
+		return cmdBan(args[1:], stdout, stderr)
+	case "unban":
+		return cmdUnban(args[1:], stdout, stderr)
+	case "notice":
+		return cmdNotice(args[1:], stdout, stderr)
+	case "distribution":
+		return cmdDistribution(args[1:], stdout, stderr)
+	case "event":
+		return cmdEvent(args[1:], stdout, stderr)
+	case "content":
+		return cmdContent(args[1:], stdout, stderr)
+	case "config":
+		return cmdConfig(args[1:], stdout, stderr)
+	case "audit":
+		return cmdAudit(args[1:], stdout, stderr)
 	default:
 		writef(stderr, "unknown command %q\n\n", args[0])
 		usage(stderr)
@@ -130,7 +183,7 @@ func cmdLogin(args []string, stdout, stderr io.Writer) int {
 	g := addGlobalFlags(fs)
 	username := fs.String("username", "", "operator username")
 	password := fs.String("password", "", "operator password (or ERUPE_PASSWORD)")
-	if err := fs.Parse(args); err != nil {
+	if err := parseSubFlags(fs, args); err != nil {
 		return 2
 	}
 	if *username == "" {
@@ -173,7 +226,7 @@ func cmdStatus(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("status", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	g := addGlobalFlags(fs)
-	if err := fs.Parse(args); err != nil {
+	if err := parseSubFlags(fs, args); err != nil {
 		return 2
 	}
 	client := g.client()
@@ -210,7 +263,7 @@ func cmdPlayers(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("players", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	g := addGlobalFlags(fs)
-	if err := fs.Parse(args); err != nil {
+	if err := parseSubFlags(fs, args); err != nil {
 		return 2
 	}
 	client := g.client()
@@ -281,7 +334,7 @@ func cmdRaviStatus(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("ravi status", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	g := addGlobalFlags(fs)
-	if err := fs.Parse(args); err != nil {
+	if err := parseSubFlags(fs, args); err != nil {
 		return 2
 	}
 	client := g.client()
@@ -313,7 +366,7 @@ func cmdRaviStart(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	g := addGlobalFlags(fs)
 	channel := fs.Uint("channel", 0, "channel port (0 = auto-select)")
-	if err := fs.Parse(args); err != nil {
+	if err := parseSubFlags(fs, args); err != nil {
 		return 2
 	}
 	client := g.client()
@@ -340,7 +393,7 @@ func cmdRaviStop(args []string, stdout, stderr io.Writer) int {
 	g := addGlobalFlags(fs)
 	channel := fs.Uint("channel", 0, "channel port (0 = auto-select)")
 	force := fs.Bool("force", false, "reset even if players are signed up")
-	if err := fs.Parse(args); err != nil {
+	if err := parseSubFlags(fs, args); err != nil {
 		return 2
 	}
 	client := g.client()

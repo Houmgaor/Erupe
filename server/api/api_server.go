@@ -36,6 +36,8 @@ type APIServer struct {
 	sessionRepo    APISessionRepo
 	eventRepo      APIEventRepo
 	adminRepo      APIAdminRepo
+	apiKeyRepo     APIKeyRepo
+	auditRepo      AuditRepo
 	httpServer     *http.Server
 	startTime      time.Time
 	isShuttingDown bool
@@ -49,6 +51,11 @@ type APIServer struct {
 	// Per-account limits on the player-facing save export endpoints.
 	exportLimiter     *rateLimiter
 	tokenGrantLimiter *rateLimiter
+
+	// touched records when each API key was last written to last_used_at, so a
+	// polling key does not update the database on every request.
+	touchMu sync.Mutex
+	touched map[int]time.Time
 }
 
 // rateLimitWindow is the period the save export limits are counted over.
@@ -81,6 +88,8 @@ func NewAPIServer(config *Config) *APIServer {
 		s.sessionRepo = NewAPISessionRepository(config.DB)
 		s.eventRepo = NewAPIEventRepository(config.DB)
 		s.adminRepo = NewAPIAdminRepository(config.DB)
+		s.apiKeyRepo = NewAPIKeyRepository(config.DB)
+		s.auditRepo = NewAuditRepository(config.DB)
 	}
 	return s
 }
@@ -92,7 +101,10 @@ func (s *APIServer) Start() error {
 	// Set up the routes responsible for serving the launcher HTML, serverlist, unique name check, and JP auth.
 	r := mux.NewRouter()
 
-	// Dashboard routes (before catch-all)
+	// Dashboard routes (before catch-all). The aggregate statistics page stays
+	// public: it carries no player names, character IDs or actions, and
+	// operators use it as a liveness check. Anything player-level goes through
+	// the operator API instead.
 	r.HandleFunc("/dashboard", s.Dashboard)
 	r.HandleFunc("/api/dashboard/stats", s.DashboardStatsJSON).Methods("GET")
 	r.HandleFunc("/admin", s.AdminPage).Methods("GET")
