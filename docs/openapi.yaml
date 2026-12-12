@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Erupe API
   description: REST API for the Erupe Monster Hunter Frontier server emulator.
-  version: 2.3.0
+  version: 2.4.0
   license:
     name: MIT
 
@@ -402,6 +402,55 @@ paths:
   # All /v2/admin routes take the same bearer token as the player endpoints
   # and additionally require users.op = true (403 otherwise). Every mutation
   # is logged with the operator's user ID.
+
+  /metrics:
+    get:
+      summary: Prometheus metrics
+      description: |
+        Server and game metrics in Prometheus text format (0.0.4): build info,
+        uptime, database reachability, connected players, channels, Great
+        Slaying state and operator API latency. **No token**: Prometheus cannot
+        follow a refresh flow, so the switch is `Prometheus.Enabled`. Answers
+        404 when it is off. Expose the API port only to the scraper, or
+        allow-list `/metrics` at the reverse proxy.
+      operationId: metrics
+      tags: [observability]
+      security: []
+      responses:
+        "200":
+          description: Metrics in the Prometheus text exposition format
+          content:
+            text/plain:
+              schema: { type: string }
+        "404":
+          description: Metrics are disabled
+
+  /v2/admin/stream:
+    get:
+      summary: Live player and Raviente events (server-sent events)
+      description: |
+        Sends a `ready` event with the polling interval, then a `snapshot` event
+        every interval seconds carrying the player list and the Raviente states
+        together. A comment line after each snapshot keeps proxies awake.
+
+        **Authentication is the usual bearer header.** `EventSource` cannot set
+        headers, so this route is meant to be read with `fetch()` streaming; a
+        `?token=` query parameter is deliberately **not** accepted, because it
+        would leak the credential into proxy logs, history and Referer headers.
+        Needs `read:players` for an API key.
+      operationId: adminStream
+      tags: [admin, observability]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: query, name: interval, schema: { type: integer, default: 5, minimum: 1, maximum: 300 } }
+      responses:
+        "200":
+          description: An event stream of `ready` and `snapshot` events
+          content:
+            text/event-stream:
+              schema: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
 
   /v2/admin/api-keys:
     get:

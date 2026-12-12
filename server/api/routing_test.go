@@ -17,6 +17,9 @@ import (
 func newTestRouter(s *APIServer) *mux.Router {
 	r := mux.NewRouter()
 
+	// Prometheus metrics (#53 phase 4): mounted unconditionally, 404 unless enabled.
+	r.HandleFunc("/metrics", s.PrometheusMetrics).Methods("GET")
+
 	// Legacy routes (mirrors Start(): auth/mutation endpoints are POST-only)
 	r.HandleFunc("/launcher", s.Launcher)
 	r.HandleFunc("/login", s.Login).Methods("POST")

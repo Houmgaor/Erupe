@@ -52,7 +52,9 @@ func (s *APIServer) AdminMiddleware(next http.Handler) http.Handler {
 // Shared with the routing tests so both see the same table.
 func (s *APIServer) registerAdminRoutes(v2 *mux.Router) {
 	admin := v2.PathPrefix("/admin").Subrouter()
-	admin.Use(s.AuthMiddleware, s.AdminMiddleware)
+	// Metrics wrap auth too, so a scrape shows 401 storms as well as handler
+	// time.
+	admin.Use(s.metricsMiddleware, s.AuthMiddleware, s.AdminMiddleware)
 
 	// Routes are scoped so that a key only reaches what it was issued for
 	// (see scopes.go). Session tokens are unaffected: RequireScope lets them
@@ -96,6 +98,9 @@ func (s *APIServer) registerAdminRoutes(v2 *mux.Router) {
 	live.Use(s.RequireScope(ScopeReadPlayers))
 	live.HandleFunc("/players", s.AdminListPlayers).Methods("GET")
 	live.HandleFunc("/raviente", s.AdminRaviente).Methods("GET")
+	// Server-sent events (#53 phase 4). fetch-based streaming: see stream.go
+	// for why there is no query-parameter ticket.
+	live.HandleFunc("/stream", s.AdminStream).Methods("GET")
 
 	// Session actions (#53 phase 3). Mounted under read:players because they
 	// all start from a live player, but every one of them is listed in
