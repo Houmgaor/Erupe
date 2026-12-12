@@ -31,12 +31,11 @@ func TestCovE_SignSessionRepo(t *testing.T) {
 	if _, err := repo.GetPSNIDByToken("missing"); !errors.Is(err, sql.ErrNoRows) {
 		t.Errorf("GetPSNIDByToken missing err = %v", err)
 	}
-	// tokenID == 0 means "match by token only". The query then has a single
-	// placeholder but two arguments are bound; report whatever Postgres says.
-	ok, err := repo.Validate("covEtokenUID0001", 0)
-	if err != nil {
-		t.Logf("Validate(tok, 0) returned error (known issue): %v", err)
-	} else if !ok {
-		t.Errorf("Validate(tok, 0) = false; want true")
+	// tokenID == 0 means "match by token only".
+	if ok, err := repo.Validate("covEtokenUID0001", 0); err != nil || !ok {
+		t.Errorf("Validate(tok, 0) = %v,%v; want true", ok, err)
+	}
+	if ok, err := repo.Validate("missing", 0); err != nil || ok {
+		t.Errorf("Validate(missing, 0) = %v,%v; want false", ok, err)
 	}
 }
