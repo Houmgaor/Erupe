@@ -27,6 +27,18 @@
     "MaxExportsPerHr": 6,
     "MaxTokensPerHr": 6
   },
+  "SessionActions": {
+    "Enabled": true,
+    "AllowKeyQuest": false,
+    "AllowTeleport": false
+  },
+  "Prometheus": {
+    "Enabled": false
+  },
+  "BinSync": {
+    "Enabled": false,
+    "ManifestURL": ""
+  },
   "ClientMode": "ZZ",
   "QuestCacheExpiry": 300,
   "CommandPrefix": "!",

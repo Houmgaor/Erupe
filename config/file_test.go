@@ -135,6 +135,32 @@ func TestUnknownKeysReferenceFile(t *testing.T) {
 	}
 }
 
+func TestReferenceConfigLoads(t *testing.T) {
+	// The reference file is what an operator copies to start; it must decode
+	// exactly as LoadConfig would, with every option present and typed.
+	for _, name := range []string{"../config.reference.json", "../config.example.json"} {
+		data := readFile(t, name)
+		if _, err := DecodeJSON(data); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// The reference file documents every option, so an operator can find one
+	// they named but the code reads under another key.
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(readFile(t, "../config.reference.json"), &doc); err != nil {
+		t.Fatal(err)
+	}
+	var missing []string
+	for _, f := range Fields() {
+		if _, ok := doc[strings.SplitN(f.Key, ".", 2)[0]]; !ok {
+			missing = append(missing, strings.SplitN(f.Key, ".", 2)[0])
+		}
+	}
+	if len(missing) > 0 {
+		t.Errorf("config.reference.json lacks top-level sections: %v", missing)
+	}
+}
+
 func TestValidateValue(t *testing.T) {
 	cases := []struct {
 		key, raw string

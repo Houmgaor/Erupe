@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `github.com/gorilla/websocket` 1.5.1 → 1.5.3 (indirect, via discordgo); it no longer pulls `golang.org/x/net`, which leaves `go.mod` with five indirect modules.
+- `config.reference.json` lists `SessionActions`, `Prometheus` and `BinSync`, the three sections it was missing, and a test now decodes both reference files and checks that every option has its section (it had drifted since the sections were introduced).
+
 ### Fixed
 
 - `Mode.String()` was off by one (G1 printed "G2") and panicked on ZZ; out-of-range modes now print `Mode(n)`.
