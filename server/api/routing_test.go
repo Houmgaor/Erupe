@@ -42,6 +42,8 @@ func newTestRouter(s *APIServer) *mux.Router {
 	v2Auth.HandleFunc("/characters/{id}/delete", s.DeleteCharacter).Methods("POST")
 	v2Auth.HandleFunc("/characters/{id}", s.DeleteCharacter).Methods("DELETE")
 	v2Auth.HandleFunc("/characters/{id}/export", s.ExportSave).Methods("GET")
+	v2Auth.HandleFunc("/characters/{id}/import", s.ImportSave).Methods("POST")
+	v2Auth.HandleFunc("/characters/{id}/import-token", s.IssueImportToken).Methods("POST")
 
 	v2.HandleFunc("/server/status", s.ServerStatus).Methods("GET")
 	v2.HandleFunc("/server/info", s.ServerInfo).Methods("GET")
@@ -208,9 +210,10 @@ func TestV2ExportCharacterRoute(t *testing.T) {
 	logger := NewTestLogger(t)
 	server := &APIServer{
 		logger:      logger,
-		erupeConfig: NewTestConfig(),
+		erupeConfig: NewExportTestConfig(),
 		sessionRepo: &mockAPISessionRepo{userID: 1},
 		charRepo: &mockAPICharacterRepo{
+			saveState:    &CharacterSaveState{},
 			exportResult: map[string]interface{}{"name": "Hunter"},
 		},
 	}
@@ -436,9 +439,10 @@ func TestV2ExportSave_VerifyBody(t *testing.T) {
 	logger := NewTestLogger(t)
 	server := &APIServer{
 		logger:      logger,
-		erupeConfig: NewTestConfig(),
+		erupeConfig: NewExportTestConfig(),
 		sessionRepo: &mockAPISessionRepo{userID: 1},
 		charRepo: &mockAPICharacterRepo{
+			saveState:    &CharacterSaveState{},
 			exportResult: map[string]interface{}{"name": "Hunter", "hr": float64(99)},
 		},
 	}
@@ -454,7 +458,7 @@ func TestV2ExportSave_VerifyBody(t *testing.T) {
 		t.Fatalf("GET /v2/characters/1/export: status = %d, want 200", rec.Code)
 	}
 
-	var export ExportData
+	var export SaveExportResponse
 	if err := json.NewDecoder(rec.Body).Decode(&export); err != nil {
 		t.Fatalf("decode error: %v", err)
 	}

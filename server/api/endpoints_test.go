@@ -307,7 +307,7 @@ func TestExportSaveEndpointInvalidJSON(t *testing.T) {
 	logger := NewTestLogger(t)
 	defer func() { _ = logger.Sync() }()
 
-	c := NewTestConfig()
+	c := NewExportTestConfig()
 	server := &APIServer{
 		logger:      logger,
 		erupeConfig: c,

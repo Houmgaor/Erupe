@@ -92,6 +92,25 @@ func (r *APICharacterRepository) ExportSave(ctx context.Context, userID, charID 
 	return result, nil
 }
 
+func (r *APICharacterRepository) ExportSaveState(ctx context.Context, userID, charID uint32) (*CharacterSaveState, error) {
+	var row struct {
+		SavedataHash      []byte `db:"savedata_hash"`
+		ImportTokenActive bool   `db:"import_token_active"`
+	}
+	err := r.db.GetContext(ctx, &row, `
+		SELECT savedata_hash,
+		       (savedata_import_token IS NOT NULL AND savedata_import_token_expiry > now()) AS import_token_active
+		FROM characters
+		WHERE id=$1 AND user_id=$2 AND deleted=false`, charID, userID)
+	if err != nil {
+		return nil, err
+	}
+	return &CharacterSaveState{
+		SavedataHash:      row.SavedataHash,
+		ImportTokenActive: row.ImportTokenActive,
+	}, nil
+}
+
 func (r *APICharacterRepository) GrantImportToken(ctx context.Context, charID, userID uint32, token string, expiry time.Time) error {
 	res, err := r.db.ExecContext(ctx,
 		`UPDATE characters SET savedata_import_token=$1, savedata_import_token_expiry=$2

@@ -21,6 +21,12 @@
   },
   "DeleteOnSaveCorruption": false,
   "DisableSaveIntegrityCheck": false,
+  "SavedataExport": {
+    "Enabled": false,
+    "TokenTTL": 3600,
+    "MaxExportsPerHr": 6,
+    "MaxTokensPerHr": 6
+  },
   "ClientMode": "ZZ",
   "QuestCacheExpiry": 300,
   "CommandPrefix": "!",

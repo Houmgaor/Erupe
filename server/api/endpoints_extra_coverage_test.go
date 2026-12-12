@@ -131,7 +131,7 @@ func TestDeleteCharacterEndpoint_InvalidJSON(t *testing.T) {
 
 func TestExportSaveEndpoint_InvalidJSON(t *testing.T) {
 	logger := NewTestLogger(t)
-	c := NewTestConfig()
+	c := NewExportTestConfig()
 
 	server := &APIServer{
 		logger:      logger,
@@ -199,7 +199,7 @@ func TestDeleteCharacterEndpoint_InvalidToken(t *testing.T) {
 
 func TestExportSaveEndpoint_InvalidToken(t *testing.T) {
 	logger := NewTestLogger(t)
-	c := NewTestConfig()
+	c := NewExportTestConfig()
 
 	server := &APIServer{
 		logger:      logger,
