@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Test coverage raised from 75.1% to 84.6% (tests only, chiefly channelserver handlers, `server/api`, `server/setup` and `signserver` repos); the CI floor moves from 74% to 82%.
+
 - Configuration no longer depends on `github.com/spf13/viper`: `config.json` is decoded with `encoding/json` over a JSON defaults document (`defaultConfigJSON()`), which removes viper and its eight indirect modules (`afero`, `cast`, `fsnotify`, `mapstructure`, `pflag`, `gotenv`, `go-toml`, `yaml`) from the build. Behaviour is unchanged for a valid file; a key written with the wrong type is now rejected with the field named instead of being coerced.
 
 - `golang.org/x/net` 0.64.0 → 0.65.0 (indirect, via discordgo). The audit also confirmed `github.com/lib/pq` v1.12.3 is a genuine upstream release and actively maintained (SCRAM, `pq.As`, `pq.NewConfig`), not a fork; `pq.Array`, `pq.Error` and `pq.QuoteIdentifier` are the only APIs Erupe uses.

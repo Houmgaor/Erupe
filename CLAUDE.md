@@ -14,7 +14,7 @@ go build -o protbot ./cmd/protbot/      # Build protocol bot
 go test -race ./... -timeout=10m        # Run tests (race detection mandatory)
 go test -v ./server/channelserver/...   # Test one package
 go test -run TestHandleMsg ./server/channelserver/...  # Single test
-go test -coverprofile=coverage.out ./... && go tool cover -func=coverage.out  # Coverage (CI requires ≥74%)
+go test -coverprofile=coverage.out ./... && go tool cover -func=coverage.out  # Coverage (CI requires ≥82%)
 gofmt -w .                              # Format
 golangci-lint run ./...                 # Lint (v2 standard preset, must pass CI)
 ```
@@ -123,7 +123,7 @@ The MHF client expects `MsgSysAck` for most requests. Missing ACKs cause client 
 - **Mock repos**: Handler tests use `repo_mocks_test.go` — no database needed
 - **Table-driven tests**: Standard pattern (see `handlers_achievement_test.go`)
 - **Race detection**: `go test -race` is mandatory in CI
-- **Coverage floor**: CI enforces ≥74% total coverage, measured with the test PostgreSQL attached (the run reaches ~75%); without the database the same suite lands near 70%, so reproduce CI with `docker compose -f docker/docker-compose.test.yml up -d` and the `TEST_DB_*` variables
+- **Coverage floor**: CI enforces ≥82% total coverage, measured with the test PostgreSQL attached (the run reaches ~84.6%); without the database the same suite lands lower, so reproduce CI with `docker compose -f docker/docker-compose.test.yml up -d` and the `TEST_DB_*` variables
 
 ## Adding a New Packet
 
