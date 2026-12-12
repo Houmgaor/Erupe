@@ -2,7 +2,12 @@ openapi: 3.1.0
 info:
   title: Erupe API
   description: REST API for the Erupe Monster Hunter Frontier server emulator.
-  version: 2.4.0
+  # Bumped only for breaking changes, and only when a release is cut. Every
+  # change since 2.0.0 was additive (new paths, new optional fields, new
+  # schemas), which no client can observe, so the minor bumps that tracked
+  # individual PRs were reverted: they told integrators nothing and nothing in
+  # the repository reads this field.
+  version: 2.0.0
   license:
     name: MIT
 
