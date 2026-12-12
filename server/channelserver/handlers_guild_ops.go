@@ -252,7 +252,7 @@ func handleMsgMhfOperateGuildMember(s *Session, p mhfpacket.MHFPacket) {
 		return
 	}
 
-	result, err := s.server.guildService.OperateMember(s.charID, pkt.CharID, action)
+	result, err := s.server.guildService.OperateMember(s.charID, pkt.CharID, action, s.Lang())
 	if err != nil {
 		doAckSimpleFail(s, pkt.AckHandle, make([]byte, 4))
 		return

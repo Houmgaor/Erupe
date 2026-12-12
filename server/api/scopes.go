@@ -42,6 +42,7 @@ var apiKeyScopes = map[string][]string{
 		"PATCH /v2/admin/users/{id}", "POST /v2/admin/users/{id}/password",
 		"POST|DELETE /v2/admin/users/{id}/ban",
 		"GET|POST /v2/admin/notices", "DELETE /v2/admin/notices/{id}",
+		"POST /v2/admin/mail",
 		"GET|POST /v2/admin/distributions", "GET|DELETE /v2/admin/distributions/{id}",
 		"POST /v2/admin/api-keys", "GET|DELETE /v2/admin/api-keys",
 		"GET /v2/admin/audit",

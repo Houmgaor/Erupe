@@ -124,6 +124,9 @@ type AdminUserRow struct {
 	LastLogin *time.Time `db:"last_login" json:"lastLogin"`
 	DiscordID *string    `db:"discord_id" json:"discordId"`
 	PSNID     *string    `db:"psn_id" json:"psnId"`
+	// Language is the player's language preference; empty means the server
+	// default. The same value the in-game language command sets.
+	Language *string `db:"language" json:"language"`
 	// BanExpires is nil when the user is not banned; a zero time means a
 	// permanent ban (bans.expires IS NULL).
 	BanExpires *time.Time `db:"ban_expires" json:"banExpires"`
@@ -186,6 +189,9 @@ type APIAdminRepo interface {
 	GetUser(ctx context.Context, userID uint32) (AdminUserRow, error)
 	SetOp(ctx context.Context, userID uint32, op bool) error
 	SetRights(ctx context.Context, userID uint32, rights uint32) error
+	// SetLanguage stores the player's language preference (the same column
+	// the in-game language command writes); an empty string clears it.
+	SetLanguage(ctx context.Context, userID uint32, lang string) error
 	SetPasswordHash(ctx context.Context, userID uint32, hash string) error
 	// Ban with a nil expiry is permanent; an existing ban is replaced.
 	Ban(ctx context.Context, userID uint32, expires *time.Time) error
@@ -210,6 +216,10 @@ type APIAdminRepo interface {
 	InsertShopItem(ctx context.Context, shopType uint8, shopID uint32, item ShopItemRow) error
 	UpdateShopItem(ctx context.Context, item ShopItemRow) error
 	DeleteShopItem(ctx context.Context, id uint32) error
+
+	SendSystemMail(ctx context.Context, charID uint32, subject, body string) error
+	GetLanguageForChar(ctx context.Context, charID uint32) (string, error)
+	ListMailRecipientChars(ctx context.Context) ([]mailRecipient, error)
 
 	QueryEventQuests(ctx context.Context) ([]EventQuestRow, error)
 	UpdateEventQuest(ctx context.Context, row EventQuestRow) error

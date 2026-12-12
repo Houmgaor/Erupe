@@ -796,7 +796,11 @@ paths:
                       characters: { type: array, items: { $ref: "#/components/schemas/Character" } }
         "404": { $ref: "#/components/responses/NotFound" }
     patch:
-      summary: Grant/revoke operator rights or set the rights bitfield
+      summary: Grant/revoke operator rights, set the rights bitfield, set the player's language
+      description: |
+        Partial update: fields the body omits keep their value. `language`
+        is the same preference the in-game language command writes; an empty
+        string clears it back to the server default (`config.Language`).
       operationId: adminUpdateUser
       tags: [admin]
       security: [{ bearerAuth: [] }]
@@ -810,6 +814,7 @@ paths:
               properties:
                 op: { type: boolean }
                 rights: { type: integer, description: Course bitfield, see wiki Enumerations }
+                language: { type: string, enum: [jp, en, fr, es, zh, ""], description: Empty clears the preference }
       responses:
         "200":
           description: Updated account
@@ -817,7 +822,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/AdminUser" }
         "400":
-          description: Neither field given, or an operator removing their own op flag (`self_demotion`)
+          description: No field given, an unknown language (`invalid_language`), or an operator removing their own op flag (`self_demotion`)
         "404": { $ref: "#/components/responses/NotFound" }
 
   /v2/admin/users/{id}/password:
@@ -1222,6 +1227,71 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ContentReload" }
+
+  /v2/admin/mail:
+    post:
+      summary: Send a system mail, in each recipient's language
+      description: |
+        Writes one system mail per recipient. `subject` and `body` are either
+        plain strings, sent as-is to everyone, or language maps
+        (`{"en": "…", "jp": "…"}`) resolved **per recipient at send time**
+        from their account's language: requested, then `en`, then `jp`, then
+        any. English comes before Japanese on purpose — a French or Spanish
+        player reads English more readily than Japanese.
+
+        Recipients are character IDs, the characters of one account, or
+        everyone; exactly one of the three. Deleted characters are left out.
+        The whole selection is resolved before anything is written, capped at
+        5000 characters, and a partial failure answers with how many were
+        sent rather than claiming success.
+
+        The subject slot is **15 CP932 bytes** on the mail list, so a longer
+        one — about 7 Japanese characters — is refused rather than silently
+        truncated. Every language key must be one the server serves.
+      operationId: adminSendMail
+      tags: [admin, content]
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                recipients:
+                  type: array
+                  items: { type: integer }
+                  description: Character IDs
+                userId: { type: integer, description: Every character of this account }
+                all: { type: boolean, description: Every live character }
+                subject:
+                  description: A string or a language map
+                  oneOf:
+                    - { type: string }
+                    - { type: object, additionalProperties: { type: string } }
+                body:
+                  description: A string or a language map
+                  oneOf:
+                    - { type: string }
+                    - { type: object, additionalProperties: { type: string } }
+      responses:
+        "201":
+          description: Sent
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sent: { type: integer }
+                  languages:
+                    type: object
+                    additionalProperties: { type: integer }
+                    description: 'Count per language; the empty key is the server default'
+        "400": { description: No recipient, several selectors at once, no subject, a subject over 15 CP932 bytes, or an unknown language }
+        "404": { description: Nobody matches the selection (`no_recipients`) }
+        "413": { description: More than 5000 characters; narrow the selection }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
 
   /v2/admin/shops/{shopType}/{shopID}:
     get:
@@ -1638,6 +1708,7 @@ components:
         lastLogin: { type: string, format: date-time, nullable: true }
         discordId: { type: string, nullable: true }
         psnId: { type: string, nullable: true }
+        language: { type: string, nullable: true, description: null or empty means the server default }
         banned: { type: boolean }
         banExpires: { type: string, format: date-time, nullable: true, description: null for a permanent ban or no ban }
     Notice:

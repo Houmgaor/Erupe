@@ -25,7 +25,7 @@ func NewAPIAdminRepository(db *sqlx.DB) APIAdminRepo {
 // (expires IS NULL = permanent, expires > now() = temporary) into one flag.
 const adminUserSelect = `
 SELECT u.id, u.username, u.rights, COALESCE(u.op, false) AS op, u.last_login,
-       u.discord_id, u.psn_id,
+       u.discord_id, u.psn_id, u.language,
        b.expires AS ban_expires,
        (b.user_id IS NOT NULL AND (b.expires IS NULL OR b.expires > now())) AS banned
   FROM users u
@@ -61,6 +61,13 @@ func (r *apiAdminRepository) SetOp(ctx context.Context, userID uint32, op bool) 
 
 func (r *apiAdminRepository) SetRights(ctx context.Context, userID uint32, rights uint32) error {
 	return r.updateUser(ctx, `UPDATE users SET rights=$1 WHERE id=$2`, rights, userID)
+}
+
+func (r *apiAdminRepository) SetLanguage(ctx context.Context, userID uint32, lang string) error {
+	if lang == "" {
+		return r.updateUser(ctx, `UPDATE users SET language=NULL WHERE id=$1`, userID)
+	}
+	return r.updateUser(ctx, `UPDATE users SET language=$1 WHERE id=$2`, lang, userID)
 }
 
 func (r *apiAdminRepository) SetPasswordHash(ctx context.Context, userID uint32, hash string) error {

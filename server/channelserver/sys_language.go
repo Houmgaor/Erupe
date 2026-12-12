@@ -1,5 +1,7 @@
 package channelserver
 
+import langpkg "erupe-ce/common/i18n"
+
 // Bead holds the display strings for a single kiju prayer bead type.
 type Bead struct {
 	ID          int
@@ -141,7 +143,10 @@ func (i *i18n) beadDescription(beadType int) string {
 // supportedLangs lists the language codes the server can serve. Kept in one
 // place so the !lang command validator and future API handlers stay in sync
 // with getLangStringsFor.
-var supportedLangs = []string{"en", "jp", "fr", "es", "zh"}
+// supportedLangs is the player's choice, taken from common/i18n.Codes so the
+// languages a player can pick and the keys a language map may use cannot
+// drift apart.
+var supportedLangs = langpkg.Codes
 
 // isSupportedLang reports whether the given code is one the server can serve.
 func isSupportedLang(code string) bool {

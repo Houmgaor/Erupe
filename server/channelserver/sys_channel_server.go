@@ -175,7 +175,9 @@ func NewServer(config *Config) *Server {
 	s.tournamentRepo = NewTournamentRepository(config.DB)
 	s.caravanRepo = NewCaravanRepository(config.DB)
 
-	s.mailService = NewMailService(s.mailRepo, s.guildRepo, s.logger)
+	// The language sources let server-written mail be resolved for its
+	// recipient: userRepo holds their choice, s is the server fallback.
+	s.mailService = NewMailService(s.mailRepo, s.guildRepo, s.logger).WithLanguageSources(s.userRepo, s)
 	s.guildService = NewGuildService(s.guildRepo, s.mailService, s.charRepo, s.logger)
 	s.achievementService = NewAchievementService(s.achievementRepo, s.logger)
 	s.gachaService = NewGachaService(s.gachaRepo, s.userRepo, s.charRepo, s.logger, config.ErupeConfig.GameplayOptions.MaximumNP)

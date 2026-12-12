@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"erupe-ce/common/i18n"
 	"erupe-ce/server/channelserver"
 	"erupe-ce/server/migrations"
 
@@ -67,6 +68,10 @@ func (s *APIServer) registerAdminRoutes(v2 *mux.Router) {
 	users.HandleFunc("/users/{id:[0-9]+}/password", s.AdminSetPassword).Methods("POST")
 	users.HandleFunc("/users/{id:[0-9]+}/ban", s.AdminBan).Methods("POST")
 	users.HandleFunc("/users/{id:[0-9]+}/ban", s.AdminUnban).Methods("DELETE")
+
+	// System mail, sent to one player, one account's characters, or all, in
+	// each recipient's own language.
+	users.HandleFunc("/mail", s.AdminSendMail).Methods("POST")
 
 	users.HandleFunc("/notices", s.AdminListNotices).Methods("GET")
 	users.HandleFunc("/notices", s.AdminCreateNotice).Methods("POST")
@@ -321,14 +326,20 @@ func (s *APIServer) AdminGetUser(w http.ResponseWriter, r *http.Request) {
 func (s *APIServer) AdminUpdateUser(w http.ResponseWriter, r *http.Request) {
 	id := uint32(pathID(r))
 	var body struct {
-		Op     *bool   `json:"op"`
-		Rights *uint32 `json:"rights"`
+		Op       *bool   `json:"op"`
+		Rights   *uint32 `json:"rights"`
+		Language *string `json:"language"`
 	}
 	if !decodeBody(w, r, &body) {
 		return
 	}
-	if body.Op == nil && body.Rights == nil {
-		writeError(w, http.StatusBadRequest, "missing_fields", "Provide op and/or rights")
+	if body.Op == nil && body.Rights == nil && body.Language == nil {
+		writeError(w, http.StatusBadRequest, "missing_fields", "Provide op, rights and/or language")
+		return
+	}
+	if body.Language != nil && *body.Language != "" && !i18n.Valid(*body.Language) {
+		writeError(w, http.StatusBadRequest, "invalid_language",
+			fmt.Sprintf("%q is not a language; use one of %s, or an empty string to clear it", *body.Language, strings.Join(i18n.Codes, ", ")))
 		return
 	}
 	self, _ := UserIDFromContext(r.Context())
@@ -351,6 +362,15 @@ func (s *APIServer) AdminUpdateUser(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.audit(r, "set rights", zap.Uint32("user", id), zap.Uint32("rights", *body.Rights))
+	}
+	if body.Language != nil {
+		// The same preference the in-game language command writes, so an
+		// operator can fix a player's language without them logging in.
+		if err := s.adminRepo.SetLanguage(r.Context(), id, *body.Language); err != nil {
+			s.adminWriteUpdateError(w, err, "set language")
+			return
+		}
+		s.audit(r, "set language", zap.Uint32("user", id), zap.String("language", *body.Language))
 	}
 	row, err := s.adminRepo.GetUser(r.Context(), id)
 	if err != nil {

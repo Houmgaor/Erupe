@@ -133,7 +133,7 @@ func TestGuildService_OperateMember(t *testing.T) {
 
 			svc := newTestGuildService(guildMock, mailMock)
 
-			result, err := svc.OperateMember(tt.actorCharID, tt.targetCharID, tt.action)
+			result, err := svc.OperateMember(tt.actorCharID, tt.targetCharID, tt.action, "en")
 
 			if tt.wantErr {
 				if err == nil {
