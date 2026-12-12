@@ -857,7 +857,7 @@ paths:
                 expires: { type: string, format: date-time }
       responses:
         "204": { description: Banned }
-        "400": { description: Expiry in the past, or banning yourself (`self_ban`) }
+        "400": { description: "Expiry in the past, or banning yourself (`self_ban`)" }
         "404": { $ref: "#/components/responses/NotFound" }
     delete:
       summary: Lift a ban
@@ -1223,6 +1223,189 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ContentReload" }
 
+  /v2/admin/shops/{shopType}/{shopID}:
+    get:
+      summary: List a shop tab
+      description: |
+        Rows of one `shop_items` tab, in the order players receive them:
+        cheapest first, then by id. The client keeps the first 256 rows of
+        that order and drops the rest (`maxItemRows`), so `truncated: true`
+        means the tail of this list is invisible in game. Reported, never
+        fixed quietly: move a listing to another tab, or raise its cost.
+      operationId: adminListShop
+      tags: [admin, content]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: shopType, required: true, schema: { type: integer, minimum: 0, maximum: 255 } }
+        - { in: path, name: shopID, required: true, schema: { type: integer, minimum: 0 } }
+      responses:
+        "200":
+          description: The tab
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ShopTab" }
+        "400": { description: The scope is not a number }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      summary: Add a row to a shop tab
+      description: |
+        `id` is required and is the row's item hash, the key the client and
+        the purchase counters (`shop_items_bought`) use; it is never
+        generated, and reusing an id another item held would hand players
+        their old count on the new item, so a taken id answers 409.
+      operationId: adminCreateShopItem
+      tags: [admin, content]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: shopType, required: true, schema: { type: integer, minimum: 0, maximum: 255 } }
+        - { in: path, name: shopID, required: true, schema: { type: integer, minimum: 0 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ShopItem" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ShopItem" }
+        "400": { description: "`id` or `itemId` missing, or a value out of range" }
+        "409": { description: A row with that id already exists; use PATCH }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v2/admin/shops/{shopType}/{shopID}/{id}:
+    patch:
+      summary: Change a shop row
+      description: |
+        Replaces the fields that decide what players see. The row keeps its
+        id and its tab; changing `id` is refused, and an id belonging to
+        another tab answers 404 so a misplaced id cannot be edited through
+        the wrong shop.
+      operationId: adminUpdateShopItem
+      tags: [admin, content]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: shopType, required: true, schema: { type: integer, minimum: 0, maximum: 255 } }
+        - { in: path, name: shopID, required: true, schema: { type: integer, minimum: 0 } }
+        - { in: path, name: id, required: true, schema: { type: integer, minimum: 1 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ShopItem" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ShopItem" }
+        "400": { description: Invalid body, or an attempt to change the id }
+        "404": { description: No such row in this tab }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    delete:
+      summary: Delete a shop row
+      description: |
+        Removes the row and its purchase counters in one transaction: leaving
+        the counters behind would give the next row reusing that id a
+        phantom "already bought" count.
+      operationId: adminDeleteShopItem
+      tags: [admin, content]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: shopType, required: true, schema: { type: integer, minimum: 0, maximum: 255 } }
+        - { in: path, name: shopID, required: true, schema: { type: integer, minimum: 0 } }
+        - { in: path, name: id, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        "204": { description: Deleted }
+        "404": { description: No such row in this tab }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v2/admin/event-quests:
+    get:
+      summary: List event quests
+      description: Every `event_quests` row, in the order the channel server serves them.
+      operationId: adminListEventQuests
+      tags: [admin, content]
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: The rows
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/EventQuest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v2/admin/event-quests/reset:
+    post:
+      summary: Restart the event quest rotation
+      description: |
+        Sets one `start_time` on every row, so the rotation restarts from that
+        instant for the whole table — the recurring operator task ("put the
+        event quests back up from Monday") done once instead of row by row.
+        An empty body means now.
+      operationId: adminResetEventQuests
+      tags: [admin, content]
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                startTime: { type: string, format: date-time }
+      responses:
+        "200":
+          description: Applied
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  startTime: { type: string, format: date-time }
+                  rows: { type: integer }
+        "400": { description: "`startTime` is not a date" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v2/admin/event-quests/{id}:
+    patch:
+      summary: Change one event quest
+      description: |
+        Partial update: fields the body omits keep their value. The id and the
+        rotation period are what the client keys on; `startTime` shifts the
+        whole cycle for this row, `activeDays`/`inactiveDays` set its period.
+        Negative periods are refused: they read as "the event vanished"
+        rather than "the period is wrong".
+      operationId: adminUpdateEventQuest
+      tags: [admin, content]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer, minimum: 1 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EventQuest" }
+      responses:
+        "200":
+          description: Updated (echoes the fields sent)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EventQuest" }
+        "400": { description: A value out of range }
+        "404": { description: No such event quest }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
   /v2/admin/config:
     get:
       summary: Read the config file as the editor shows it
@@ -1249,9 +1432,13 @@ paths:
         Validates each value against its option (type, range, allowed
         values), checks that the resulting file still loads, keeps the
         previous file as `<file>.bak` and writes the new one. Keys the request
-        does not name keep their spelling, order and value. Changes apply at
-        the next restart. Every change is logged with the operator's ID
-        (secret values are not logged).
+        does not name keep their spelling, order and value. Most changes
+        apply at the next restart; the options marked `hotReload: true` in the
+        reply (currently `LoginNotices`) apply at once, under the lock that
+        guards them, and are never reported as `pending`. Unsetting
+        `LoginNotices` means an empty list, not a removed key. Every change is
+        logged with the operator's ID (secret values are not logged, and the
+        applied options are listed separately).
       operationId: adminPatchConfig
       tags: [admin]
       security: [{ bearerAuth: [] }]
@@ -1282,7 +1469,7 @@ paths:
               schema: { $ref: "#/components/schemas/ConfigState" }
         "400": { description: Unknown option, invalid value, or nothing to change }
         "404": { description: The server was not started from a config file }
-        "409": { description: The file changed since `version` (`config_changed`), or it is not JSON (`not_json`) }
+        "409": { description: "The file changed since `version` (`config_changed`), or it is not JSON (`not_json`)" }
         "422": { description: The resulting file would not load }
 
   # Served only when API.PatchTree.Enabled is true (see Erupe Configuration).
@@ -1524,6 +1711,7 @@ components:
               default: { description: Value when the file does not set it (absent for secrets) }
               set: { type: boolean, description: The file sets this option itself }
               pending: { type: boolean, description: Saved but not yet loaded by the running server }
+              hotReload: { type: boolean, description: A PATCH applies this option without a restart, so it is never pending after one }
     ContentReload:
       type: object
       properties:
@@ -1533,6 +1721,43 @@ components:
           items: { $ref: "#/components/schemas/ContentResult" }
         error: { type: string, description: Present on 422 }
         message: { type: string, description: Present on 422 }
+    ShopItem:
+      type: object
+      required: [id, itemId]
+      properties:
+        id: { type: integer, description: Row id, the item hash; immutable }
+        itemId: { type: integer }
+        cost: { type: integer }
+        quantity: { type: integer, description: Given per purchase (default 1) }
+        minHr: { type: integer }
+        minSr: { type: integer }
+        minGr: { type: integer }
+        storeLevel: { type: integer, minimum: 0, maximum: 255 }
+        maxQuantity: { type: integer }
+        roadFloors: { type: integer }
+        roadFatalis: { type: integer }
+    ShopTab:
+      type: object
+      properties:
+        shopType: { type: integer }
+        shopID: { type: integer }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/ShopItem" }
+        maxItemRows: { type: integer, description: The client-side cap (256) }
+        truncated: { type: boolean, description: More rows than the client shows }
+    EventQuest:
+      type: object
+      properties:
+        id: { type: integer }
+        questType: { type: integer }
+        questId: { type: integer }
+        maxPlayers: { type: integer }
+        mark: { type: integer }
+        flags: { type: integer }
+        startTime: { type: string, format: date-time }
+        activeDays: { type: integer, minimum: 0 }
+        inactiveDays: { type: integer, minimum: 0 }
     AdminEvent:
       type: object
       properties:

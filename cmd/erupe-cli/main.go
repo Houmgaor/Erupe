@@ -80,6 +80,13 @@ Commands:
   teleport <charID> --stage <stageId>        Move a player to a stage (off by default)
 
   content reload                             Reload game-data content files
+  shop list <type>/<id>                      List a shop tab (warns past 256 rows)
+  shop add <type>/<id> --id N --item N ...   Add a shop row
+  shop set <type>/<id> --id N [--cost N] ... Change a shop row
+  shop delete <type>/<id> --id N             Delete a shop row
+  eventquest list                            List event quests
+  eventquest set --id N [--at RFC3339] ...   Change an event quest
+  eventquest reset [--at RFC3339]            Restart the rotation for every row
   config show                                Show the editable configuration
   audit [--limit N] [--actor ID]             Read the operator audit trail
 
@@ -135,6 +142,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdDistribution(args[1:], stdout, stderr)
 	case "event":
 		return cmdEvent(args[1:], stdout, stderr)
+	case "shop":
+		return cmdShop(args[1:], stdout, stderr)
+	case "eventquest":
+		return cmdEventQuest(args[1:], stdout, stderr)
 	case "content":
 		return cmdContent(args[1:], stdout, stderr)
 	case "kick":

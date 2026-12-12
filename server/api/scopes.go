@@ -25,7 +25,8 @@ const (
 	ScopeAdminEvents = "admin:events"
 	// ScopeAdminRaviente covers the Great Slaying state and start/stop.
 	ScopeAdminRaviente = "admin:raviente"
-	// ScopeAdminContent covers content reload and shops.
+	// ScopeAdminContent covers content reload, shop editing and event-quest
+	// rotation.
 	ScopeAdminContent = "admin:content"
 	// ScopeReadPlayers covers reading live player and Raviente state. It is
 	// the only scope that does not imply operator rights.
@@ -48,8 +49,13 @@ var apiKeyScopes = map[string][]string{
 	},
 	ScopeAdminEvents:   {"GET /v2/admin/events", "PUT|DELETE /v2/admin/events/{type}"},
 	ScopeAdminRaviente: {"GET /v2/admin/raviente", "POST /v2/admin/raviente/{start,stop}"},
-	ScopeAdminContent:  {"POST /v2/admin/content/reload"},
-	ScopeReadPlayers:   {"GET /v2/admin/players", "GET /v2/admin/raviente"},
+	ScopeAdminContent: {
+		"POST /v2/admin/content/reload",
+		"GET|POST /v2/admin/shops/{type}/{id}", "PATCH|DELETE /v2/admin/shops/{type}/{id}/{item}",
+		"GET /v2/admin/event-quests", "POST /v2/admin/event-quests/reset",
+		"PATCH /v2/admin/event-quests/{id}",
+	},
+	ScopeReadPlayers: {"GET /v2/admin/players", "GET /v2/admin/raviente"},
 }
 
 // KnownScopes returns the scope names in a stable order, for help text.

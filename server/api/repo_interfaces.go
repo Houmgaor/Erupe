@@ -204,4 +204,14 @@ type APIAdminRepo interface {
 	// ReplaceEvent removes every row of eventType and inserts one starting at start.
 	ReplaceEvent(ctx context.Context, eventType string, start time.Time) (AdminEventRow, error)
 	DeleteEvents(ctx context.Context, eventType string) (int64, error)
+
+	QueryShopItems(ctx context.Context, shopType uint8, shopID uint32) ([]ShopItemRow, error)
+	ShopItemExists(ctx context.Context, id uint32) (bool, error)
+	InsertShopItem(ctx context.Context, shopType uint8, shopID uint32, item ShopItemRow) error
+	UpdateShopItem(ctx context.Context, item ShopItemRow) error
+	DeleteShopItem(ctx context.Context, id uint32) error
+
+	QueryEventQuests(ctx context.Context) ([]EventQuestRow, error)
+	UpdateEventQuest(ctx context.Context, row EventQuestRow) error
+	ResetEventQuestStartTimes(ctx context.Context, start time.Time) (int64, error)
 }

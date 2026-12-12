@@ -178,22 +178,26 @@ func (m *mockAPISessionRepo) GetUserIDByToken(_ context.Context, _ string) (uint
 // mockAPIAdminRepo is an in-memory APIAdminRepo. Users are keyed by ID;
 // notices, distributions and events are appended with incrementing IDs.
 type mockAPIAdminRepo struct {
-	users     map[uint32]*AdminUserRow
-	notices   []NoticeRow
-	dists     []DistributionRow
-	distItems map[int][]DistributionItemRow
-	events    []AdminEventRow
-	nextID    int
-	passwords map[uint32]string
-	failWith  error // when set, every call returns this error
+	users       map[uint32]*AdminUserRow
+	notices     []NoticeRow
+	dists       []DistributionRow
+	distItems   map[int][]DistributionItemRow
+	events      []AdminEventRow
+	nextID      int
+	shops       []mockShopRow
+	eventQuests []EventQuestRow
+	passwords   map[uint32]string
+	failWith    error // when set, every call returns this error
 }
 
 func newMockAdminRepo() *mockAPIAdminRepo {
 	return &mockAPIAdminRepo{
-		users:     map[uint32]*AdminUserRow{},
-		distItems: map[int][]DistributionItemRow{},
-		passwords: map[uint32]string{},
-		nextID:    1,
+		users:       map[uint32]*AdminUserRow{},
+		distItems:   map[int][]DistributionItemRow{},
+		passwords:   map[uint32]string{},
+		shops:       []mockShopRow{},
+		eventQuests: []EventQuestRow{},
+		nextID:      1,
 	}
 }
 
@@ -381,4 +385,130 @@ func (m *mockAPIAdminRepo) DeleteEvents(_ context.Context, eventType string) (in
 	}
 	m.events = kept
 	return n, nil
+}
+
+// --- shop and event-quest rows (content editing) ---
+
+// mockShopRow keeps the tab next to the row, which the real table does too
+// and the row type alone does not carry.
+type mockShopRow struct {
+	ShopType uint8
+	ShopID   uint32
+	Item     ShopItemRow
+}
+
+func (m *mockAPIAdminRepo) QueryShopItems(_ context.Context, shopType uint8, shopID uint32) ([]ShopItemRow, error) {
+	if m.failWith != nil {
+		return nil, m.failWith
+	}
+	out := []ShopItemRow{}
+	for _, r := range m.shops {
+		if r.ShopType == shopType && r.ShopID == shopID {
+			out = append(out, r.Item)
+		}
+	}
+	return out, nil
+}
+
+func (m *mockAPIAdminRepo) ShopItemExists(_ context.Context, id uint32) (bool, error) {
+	if m.failWith != nil {
+		return false, m.failWith
+	}
+	for _, r := range m.shops {
+		if r.Item.ID == id {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (m *mockAPIAdminRepo) InsertShopItem(_ context.Context, shopType uint8, shopID uint32, item ShopItemRow) error {
+	if m.failWith != nil {
+		return m.failWith
+	}
+	m.shops = append(m.shops, mockShopRow{ShopType: shopType, ShopID: shopID, Item: item})
+	return nil
+}
+
+func (m *mockAPIAdminRepo) UpdateShopItem(_ context.Context, item ShopItemRow) error {
+	if m.failWith != nil {
+		return m.failWith
+	}
+	for i := range m.shops {
+		if m.shops[i].Item.ID == item.ID {
+			m.shops[i].Item = item
+			return nil
+		}
+	}
+	return errNotFound
+}
+
+func (m *mockAPIAdminRepo) DeleteShopItem(_ context.Context, id uint32) error {
+	if m.failWith != nil {
+		return m.failWith
+	}
+	for i := range m.shops {
+		if m.shops[i].Item.ID == id {
+			m.shops = append(m.shops[:i], m.shops[i+1:]...)
+			return nil
+		}
+	}
+	return errNotFound
+}
+
+func (m *mockAPIAdminRepo) QueryEventQuests(_ context.Context) ([]EventQuestRow, error) {
+	if m.failWith != nil {
+		return nil, m.failWith
+	}
+	return append([]EventQuestRow{}, m.eventQuests...), nil
+}
+
+func (m *mockAPIAdminRepo) UpdateEventQuest(_ context.Context, row EventQuestRow) error {
+	if m.failWith != nil {
+		return m.failWith
+	}
+	for i := range m.eventQuests {
+		if m.eventQuests[i].ID != row.ID {
+			continue
+		}
+		q := m.eventQuests[i]
+		if row.QuestType != nil {
+			q.QuestType = row.QuestType
+		}
+		if row.QuestID != nil {
+			q.QuestID = row.QuestID
+		}
+		if row.MaxPlayers != nil {
+			q.MaxPlayers = row.MaxPlayers
+		}
+		if row.Mark != nil {
+			q.Mark = row.Mark
+		}
+		if row.Flags != nil {
+			q.Flags = row.Flags
+		}
+		if row.StartTime != nil {
+			q.StartTime = row.StartTime
+		}
+		if row.ActiveDays != nil {
+			q.ActiveDays = row.ActiveDays
+		}
+		if row.InactiveDays != nil {
+			q.InactiveDays = row.InactiveDays
+		}
+		m.eventQuests[i] = q
+		return nil
+	}
+	return errNotFound
+}
+
+func (m *mockAPIAdminRepo) ResetEventQuestStartTimes(_ context.Context, start time.Time) (int64, error) {
+	if m.failWith != nil {
+		return 0, m.failWith
+	}
+	for i := range m.eventQuests {
+		s := start
+		m.eventQuests[i].StartTime = &s
+	}
+	return int64(len(m.eventQuests)), nil
 }
