@@ -1228,6 +1228,110 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ContentReload" }
 
+  /v2/admin/characters/{charID}/snapshots:
+    get:
+      summary: List a character's savedata snapshots
+      description: |
+        Timestamped copies of everything the save transaction writes (the
+        compressed save and its checksum, the character fields it updates, and
+        the house columns), kept by the channel server on saves that changed
+        the data. Metadata only: the compressed blob is a few hundred kilobytes
+        and a listing carries up to `SavedataBackups.MaxPerChar` of them.
+
+        A snapshot is taken when the newest one is at least
+        `SavedataBackups.Interval` old (real time, never the game-world clock,
+        which jumps with events). Retention keeps the newest
+        `SavedataBackups.MaxPerChar` and drops anything older than
+        `SavedataBackups.MaxAgeDays`; the newest is always kept. Both endpoints
+        answer 404 when `SavedataBackups.Enabled` is false.
+      operationId: adminListSnapshots
+      tags: [admin]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: charID, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: Snapshots, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  charId: { type: integer }
+                  snapshots:
+                    type: array
+                    items: { $ref: "#/components/schemas/AdminSnapshot" }
+        "404": { description: No such character, or snapshots are disabled on this server }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /v2/admin/characters/{charID}/snapshots/{snapshotID}:
+    get:
+      summary: Download one snapshot's compressed save
+      description: |
+        The body is the blob exactly as it sits in `characters.savedata`
+        (nullcomp-compressed, in the client version the server runs), so it can
+        be compared byte for byte with the live row or kept offline. The
+        `X-Snapshot-Taken-At` header carries its timestamp. A snapshot id that
+        belongs to another character answers 404, not 403.
+      operationId: adminGetSnapshot
+      tags: [admin]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: charID, required: true, schema: { type: integer } }
+        - { in: path, name: snapshotID, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: The compressed save
+          headers:
+            X-Snapshot-Taken-At:
+              description: RFC 3339 timestamp of the snapshot
+              schema: { type: string, format: date-time }
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "400": { description: Invalid snapshot id }
+        "404": { description: No such snapshot for this character, or snapshots are disabled }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /v2/admin/characters/{charID}/snapshots/{snapshotID}/restore:
+    post:
+      summary: Put a snapshot back over the character's live save
+      description: |
+        **Destructive.** Rewrites `characters.savedata`, its checksum, the
+        character columns the save path updates and the `user_binary` house
+        columns, in one transaction.
+
+        The state being replaced is captured as a new snapshot first, so a
+        mistaken restore is undone by restoring that capture; if it cannot be
+        captured, nothing is written.
+
+        The character must be logged out: a connected client holds its own copy
+        of the save and would overwrite the restore on its next periodic save.
+        The answer is `409 character_online` and explains that a kick is needed.
+      operationId: adminRestoreSnapshot
+      tags: [admin]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: charID, required: true, schema: { type: integer } }
+        - { in: path, name: snapshotID, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: Restored
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  charId: { type: integer }
+                  restoredFrom: { type: integer }
+                  takenAt: { type: string, format: date-time }
+                  undo: { type: string, description: How to reverse the restore }
+        "400": { description: Invalid snapshot id }
+        "404": { description: No such snapshot for this character, or snapshots are disabled }
+        "409": { description: The character is logged in (`character_online`) }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
   /v2/admin/mail:
     post:
       summary: Send a system mail, in each recipient's language
@@ -1711,6 +1815,17 @@ components:
         language: { type: string, nullable: true, description: null or empty means the server default }
         banned: { type: boolean }
         banExpires: { type: string, format: date-time, nullable: true, description: null for a permanent ban or no ban }
+    AdminSnapshot:
+      type: object
+      properties:
+        id: { type: integer }
+        charId: { type: integer }
+        takenAt: { type: string, format: date-time }
+        size: { type: integer, description: Compressed size in bytes }
+        hr: { type: integer }
+        gr: { type: integer }
+        hasHash: { type: boolean, description: False when the character had no checksum yet }
+        hasHouse: { type: boolean, description: False when no user_binary row existed }
     Notice:
       type: object
       properties:

@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"erupe-ce/server/channelserver"
 	"erupe-ce/server/gamecontrol"
 	"erupe-ce/server/patchtree"
 
@@ -38,6 +39,7 @@ type APIServer struct {
 	adminRepo      APIAdminRepo
 	apiKeyRepo     APIKeyRepo
 	auditRepo      AuditRepo
+	snapshotRepo   channelserver.SavedataSnapshotRepo
 	httpServer     *http.Server
 	startTime      time.Time
 	isShuttingDown bool
@@ -95,6 +97,7 @@ func NewAPIServer(config *Config) *APIServer {
 		s.adminRepo = NewAPIAdminRepository(config.DB)
 		s.apiKeyRepo = NewAPIKeyRepository(config.DB)
 		s.auditRepo = NewAuditRepository(config.DB)
+		s.snapshotRepo = channelserver.NewSavedataSnapshotRepository(config.DB)
 	}
 	return s
 }

@@ -64,6 +64,22 @@ func adminAPIServer(t *testing.T) (*httptest.Server, *[]recordedCall) {
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{
 				"sent": 3, "languages": map[string]int{"en": 2, "jp": 1},
 			})
+		case r.URL.Path == "/v2/admin/characters/10/snapshots" && r.Method == http.MethodGet:
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"charId": 10,
+				"snapshots": []map[string]interface{}{
+					{"id": 7, "charId": 10, "takenAt": "2026-12-01T12:00:00Z", "size": 4096, "hr": 300, "gr": 120, "hasHash": true, "hasHouse": true},
+					{"id": 6, "charId": 10, "takenAt": "2026-11-30T12:00:00Z", "size": 2048, "hr": 290, "gr": 118, "hasHash": true, "hasHouse": false},
+				},
+			})
+		case r.URL.Path == "/v2/admin/characters/10/snapshots/7" && r.Method == http.MethodGet:
+			w.Header().Set("Content-Type", "application/octet-stream")
+			_, _ = w.Write([]byte("COMPRESSED-SAVE-BYTES"))
+		case r.URL.Path == "/v2/admin/characters/10/snapshots/7/restore" && r.Method == http.MethodPost:
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"charId": 10, "restoredFrom": 7, "takenAt": "2026-12-01T12:00:00Z",
+				"undo": "the replaced state was captured as a new snapshot",
+			})
 		case strings.HasPrefix(r.URL.Path, "/v2/admin/users/") && r.Method == http.MethodPatch:
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{"id": 2, "language": "fr"})
 		case r.URL.Path == "/v2/admin/shops/8/1" && r.Method == http.MethodGet:

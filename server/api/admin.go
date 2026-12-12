@@ -131,6 +131,16 @@ func (s *APIServer) registerAdminRoutes(v2 *mux.Router) {
 	risky.HandleFunc("/characters/{id:[0-9]+}/keyquest", s.AdminSetKeyQuest).Methods("PUT")
 	risky.HandleFunc("/players/{charID:[0-9]+}/teleport", s.AdminTeleportPlayer).Methods("POST")
 
+	// Durable savedata snapshots (#77). Restoring rewrites a character's save,
+	// so these sit with the other destructive actions under admin:users rather
+	// than with the read:players views. They are not behind the session-actions
+	// switch: they work on a logged-out character by design.
+	riskless := admin.PathPrefix("").Subrouter()
+	riskless.Use(s.RequireScope(ScopeAdminUsers))
+	riskless.HandleFunc("/characters/{charID:[0-9]+}/snapshots", s.AdminListSnapshots).Methods("GET")
+	riskless.HandleFunc("/characters/{charID:[0-9]+}/snapshots/{snapshotID:[0-9]+}", s.AdminGetSnapshot).Methods("GET")
+	riskless.HandleFunc("/characters/{charID:[0-9]+}/snapshots/{snapshotID:[0-9]+}/restore", s.AdminRestoreSnapshot).Methods("POST")
+
 	ravi := admin.PathPrefix("").Subrouter()
 	ravi.Use(s.RequireScope(ScopeAdminRaviente))
 	ravi.HandleFunc("/raviente/start", s.AdminStartRaviente).Methods("PUT", "POST")
