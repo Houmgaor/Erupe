@@ -15,7 +15,6 @@ import (
 	"erupe-ce/server/channelserver"
 	"erupe-ce/server/migrations"
 
-	"github.com/gorilla/mux"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"golang.org/x/crypto/bcrypt"
@@ -51,61 +50,65 @@ func (s *APIServer) AdminMiddleware(next http.Handler) http.Handler {
 
 // registerAdminRoutes mounts the operator endpoints on the /v2 subrouter.
 // Shared with the routing tests so both see the same table.
-func (s *APIServer) registerAdminRoutes(v2 *mux.Router) {
-	admin := v2.PathPrefix("/admin").Subrouter()
+//
+// Gorilla's "{id:[0-9]+}" constraints become the "{id}" wildcard: the handlers
+// already parse the value and answer 400 on a non-number, so a malformed id
+// still never reaches SQL.
+func (s *APIServer) registerAdminRoutes(v2 subRouter) {
+	admin := v2.subRouter("/admin")
 	// Metrics wrap auth too, so a scrape shows 401 storms as well as handler
 	// time.
-	admin.Use(s.metricsMiddleware, s.AuthMiddleware, s.AdminMiddleware)
+	admin.use(s.metricsMiddleware, s.AuthMiddleware, s.AdminMiddleware)
 
 	// Routes are scoped so that a key only reaches what it was issued for
 	// (see scopes.go). Session tokens are unaffected: RequireScope lets them
 	// through and AdminMiddleware's operator check is the only gate.
-	users := admin.PathPrefix("").Subrouter()
-	users.Use(s.RequireScope(ScopeAdminUsers))
-	users.HandleFunc("/users", s.AdminSearchUsers).Methods("GET")
-	users.HandleFunc("/users/{id:[0-9]+}", s.AdminGetUser).Methods("GET")
-	users.HandleFunc("/users/{id:[0-9]+}", s.AdminUpdateUser).Methods("PATCH")
-	users.HandleFunc("/users/{id:[0-9]+}/password", s.AdminSetPassword).Methods("POST")
-	users.HandleFunc("/users/{id:[0-9]+}/ban", s.AdminBan).Methods("POST")
-	users.HandleFunc("/users/{id:[0-9]+}/ban", s.AdminUnban).Methods("DELETE")
+	users := admin.subRouter("")
+	users.use(s.RequireScope(ScopeAdminUsers))
+	users.handleFunc(http.MethodGet, "/users", s.AdminSearchUsers)
+	users.handleFunc(http.MethodGet, "/users/{id}", s.AdminGetUser)
+	users.handleFunc(http.MethodPatch, "/users/{id}", s.AdminUpdateUser)
+	users.handleFunc(http.MethodPost, "/users/{id}/password", s.AdminSetPassword)
+	users.handleFunc(http.MethodPost, "/users/{id}/ban", s.AdminBan)
+	users.handleFunc(http.MethodDelete, "/users/{id}/ban", s.AdminUnban)
 
 	// System mail, sent to one player, one account's characters, or all, in
 	// each recipient's own language.
-	users.HandleFunc("/mail", s.AdminSendMail).Methods("POST")
+	users.handleFunc(http.MethodPost, "/mail", s.AdminSendMail)
 
-	users.HandleFunc("/notices", s.AdminListNotices).Methods("GET")
-	users.HandleFunc("/notices", s.AdminCreateNotice).Methods("POST")
-	users.HandleFunc("/notices/{id:[0-9]+}", s.AdminDeleteNotice).Methods("DELETE")
+	users.handleFunc(http.MethodGet, "/notices", s.AdminListNotices)
+	users.handleFunc(http.MethodPost, "/notices", s.AdminCreateNotice)
+	users.handleFunc(http.MethodDelete, "/notices/{id}", s.AdminDeleteNotice)
 
-	users.HandleFunc("/distributions", s.AdminListDistributions).Methods("GET")
-	users.HandleFunc("/distributions", s.AdminCreateDistribution).Methods("POST")
-	users.HandleFunc("/distributions/{id:[0-9]+}", s.AdminGetDistribution).Methods("GET")
-	users.HandleFunc("/distributions/{id:[0-9]+}", s.AdminDeleteDistribution).Methods("DELETE")
+	users.handleFunc(http.MethodGet, "/distributions", s.AdminListDistributions)
+	users.handleFunc(http.MethodPost, "/distributions", s.AdminCreateDistribution)
+	users.handleFunc(http.MethodGet, "/distributions/{id}", s.AdminGetDistribution)
+	users.handleFunc(http.MethodDelete, "/distributions/{id}", s.AdminDeleteDistribution)
 
-	users.HandleFunc("/api-keys", s.AdminListAPIKeys).Methods("GET")
-	users.HandleFunc("/api-keys", s.AdminCreateAPIKey).Methods("POST")
-	users.HandleFunc("/api-keys/{id:[0-9]+}", s.AdminDeleteAPIKey).Methods("DELETE")
+	users.handleFunc(http.MethodGet, "/api-keys", s.AdminListAPIKeys)
+	users.handleFunc(http.MethodPost, "/api-keys", s.AdminCreateAPIKey)
+	users.handleFunc(http.MethodDelete, "/api-keys/{id}", s.AdminDeleteAPIKey)
 
-	users.HandleFunc("/audit", s.AdminListAudit).Methods("GET")
+	users.handleFunc(http.MethodGet, "/audit", s.AdminListAudit)
 
-	users.HandleFunc("/config", s.AdminGetConfig).Methods("GET")
-	users.HandleFunc("/config", s.AdminPatchConfig).Methods("PATCH")
+	users.handleFunc(http.MethodGet, "/config", s.AdminGetConfig)
+	users.handleFunc(http.MethodPatch, "/config", s.AdminPatchConfig)
 
-	events := admin.PathPrefix("").Subrouter()
-	events.Use(s.RequireScope(ScopeAdminEvents))
-	events.HandleFunc("/events", s.AdminListEvents).Methods("GET")
-	events.HandleFunc("/events/{type}", s.AdminStartEvent).Methods("PUT")
-	events.HandleFunc("/events/{type}", s.AdminStopEvent).Methods("DELETE")
+	events := admin.subRouter("")
+	events.use(s.RequireScope(ScopeAdminEvents))
+	events.handleFunc(http.MethodGet, "/events", s.AdminListEvents)
+	events.handleFunc(http.MethodPut, "/events/{type}", s.AdminStartEvent)
+	events.handleFunc(http.MethodDelete, "/events/{type}", s.AdminStopEvent)
 
 	// read:players is enough for the live views, so a monitoring key can be
 	// issued without any admin scope.
-	live := admin.PathPrefix("").Subrouter()
-	live.Use(s.RequireScope(ScopeReadPlayers))
-	live.HandleFunc("/players", s.AdminListPlayers).Methods("GET")
-	live.HandleFunc("/raviente", s.AdminRaviente).Methods("GET")
+	live := admin.subRouter("")
+	live.use(s.RequireScope(ScopeReadPlayers))
+	live.handleFunc(http.MethodGet, "/players", s.AdminListPlayers)
+	live.handleFunc(http.MethodGet, "/raviente", s.AdminRaviente)
 	// Server-sent events (#53 phase 4). fetch-based streaming: see stream.go
 	// for why there is no query-parameter ticket.
-	live.HandleFunc("/stream", s.AdminStream).Methods("GET")
+	live.handleFunc(http.MethodGet, "/stream", s.AdminStream)
 
 	// Session actions (#53 phase 3). Mounted under read:players because they
 	// all start from a live player, but every one of them is listed in
@@ -114,53 +117,53 @@ func (s *APIServer) registerAdminRoutes(v2 *mux.Router) {
 	// The two destructive ones (key quest, teleport) additionally require
 	// admin:users: a monitoring key must never reach them, even when the
 	// operator enabled them for the server.
-	actions := admin.PathPrefix("").Subrouter()
-	actions.Use(
+	actions := admin.subRouter("")
+	actions.use(
 		s.RequireScope(ScopeReadPlayers),
 		s.sessionActionsEnabled,
 	)
-	actions.HandleFunc("/players/{charID:[0-9]+}/kick", s.AdminKickPlayer).Methods("POST")
-	actions.HandleFunc("/channels/{port:[0-9]+}/reload", s.AdminReloadStage).Methods("POST")
-	actions.HandleFunc("/users/{id:[0-9]+}/courses", s.AdminSetCourse).Methods("POST")
+	actions.handleFunc(http.MethodPost, "/players/{charID}/kick", s.AdminKickPlayer)
+	actions.handleFunc(http.MethodPost, "/channels/{port}/reload", s.AdminReloadStage)
+	actions.handleFunc(http.MethodPost, "/users/{id}/courses", s.AdminSetCourse)
 
-	risky := admin.PathPrefix("").Subrouter()
-	risky.Use(
+	risky := admin.subRouter("")
+	risky.use(
 		s.RequireScope(ScopeAdminUsers),
 		s.sessionActionsEnabled,
 	)
-	risky.HandleFunc("/characters/{id:[0-9]+}/keyquest", s.AdminSetKeyQuest).Methods("PUT")
-	risky.HandleFunc("/players/{charID:[0-9]+}/teleport", s.AdminTeleportPlayer).Methods("POST")
+	risky.handleFunc(http.MethodPut, "/characters/{id}/keyquest", s.AdminSetKeyQuest)
+	risky.handleFunc(http.MethodPost, "/players/{charID}/teleport", s.AdminTeleportPlayer)
 
 	// Durable savedata snapshots (#77). Restoring rewrites a character's save,
 	// so these sit with the other destructive actions under admin:users rather
 	// than with the read:players views. They are not behind the session-actions
 	// switch: they work on a logged-out character by design.
-	riskless := admin.PathPrefix("").Subrouter()
-	riskless.Use(s.RequireScope(ScopeAdminUsers))
-	riskless.HandleFunc("/characters/{charID:[0-9]+}/snapshots", s.AdminListSnapshots).Methods("GET")
-	riskless.HandleFunc("/characters/{charID:[0-9]+}/snapshots/{snapshotID:[0-9]+}", s.AdminGetSnapshot).Methods("GET")
-	riskless.HandleFunc("/characters/{charID:[0-9]+}/snapshots/{snapshotID:[0-9]+}/restore", s.AdminRestoreSnapshot).Methods("POST")
+	riskless := admin.subRouter("")
+	riskless.use(s.RequireScope(ScopeAdminUsers))
+	riskless.handleFunc(http.MethodGet, "/characters/{charID}/snapshots", s.AdminListSnapshots)
+	riskless.handleFunc(http.MethodGet, "/characters/{charID}/snapshots/{snapshotID}", s.AdminGetSnapshot)
+	riskless.handleFunc(http.MethodPost, "/characters/{charID}/snapshots/{snapshotID}/restore", s.AdminRestoreSnapshot)
 
-	ravi := admin.PathPrefix("").Subrouter()
-	ravi.Use(s.RequireScope(ScopeAdminRaviente))
-	ravi.HandleFunc("/raviente/start", s.AdminStartRaviente).Methods("PUT", "POST")
-	ravi.HandleFunc("/raviente/stop", s.AdminStopRaviente).Methods("DELETE", "POST")
+	ravi := admin.subRouter("")
+	ravi.use(s.RequireScope(ScopeAdminRaviente))
+	ravi.methods("/raviente/start", s.AdminStartRaviente, http.MethodPut, http.MethodPost)
+	ravi.methods("/raviente/stop", s.AdminStopRaviente, http.MethodDelete, http.MethodPost)
 
-	content := admin.PathPrefix("").Subrouter()
-	content.Use(s.RequireScope(ScopeAdminContent))
-	content.HandleFunc("/content/reload", s.AdminReloadContent).Methods("POST")
+	content := admin.subRouter("")
+	content.use(s.RequireScope(ScopeAdminContent))
+	content.handleFunc(http.MethodPost, "/content/reload", s.AdminReloadContent)
 
 	// Shop and event-quest editing (#16). Same scope as a content reload
 	// because it is the same job one row at a time: an operator who may
 	// rewrite a content file may change what it would have said.
-	content.HandleFunc("/shops/{shopType:[0-9]+}/{shopID:[0-9]+}", s.AdminListShop).Methods("GET")
-	content.HandleFunc("/shops/{shopType:[0-9]+}/{shopID:[0-9]+}", s.AdminCreateShopItem).Methods("POST")
-	content.HandleFunc("/shops/{shopType:[0-9]+}/{shopID:[0-9]+}/{id:[0-9]+}", s.AdminUpdateShopItem).Methods("PATCH")
-	content.HandleFunc("/shops/{shopType:[0-9]+}/{shopID:[0-9]+}/{id:[0-9]+}", s.AdminDeleteShopItem).Methods("DELETE")
+	content.handleFunc(http.MethodGet, "/shops/{shopType}/{shopID}", s.AdminListShop)
+	content.handleFunc(http.MethodPost, "/shops/{shopType}/{shopID}", s.AdminCreateShopItem)
+	content.handleFunc(http.MethodPatch, "/shops/{shopType}/{shopID}/{id}", s.AdminUpdateShopItem)
+	content.handleFunc(http.MethodDelete, "/shops/{shopType}/{shopID}/{id}", s.AdminDeleteShopItem)
 
-	content.HandleFunc("/event-quests", s.AdminListEventQuests).Methods("GET")
-	content.HandleFunc("/event-quests/reset", s.AdminResetEventQuests).Methods("POST")
-	content.HandleFunc("/event-quests/{id:[0-9]+}", s.AdminUpdateEventQuest).Methods("PATCH")
+	content.handleFunc(http.MethodGet, "/event-quests", s.AdminListEventQuests)
+	content.handleFunc(http.MethodPost, "/event-quests/reset", s.AdminResetEventQuests)
+	content.handleFunc(http.MethodPatch, "/event-quests/{id}", s.AdminUpdateEventQuest)
 }
 
 // sessionActionsEnabled answers 403 when the operator switched session actions
@@ -280,7 +283,7 @@ func decodeBody(w http.ResponseWriter, r *http.Request, v interface{}) bool {
 }
 
 func pathID(r *http.Request) int {
-	id, _ := strconv.Atoi(mux.Vars(r)["id"])
+	id, _ := strconv.Atoi(param(r, "id"))
 	return id
 }
 
@@ -699,7 +702,7 @@ func (s *APIServer) AdminListEvents(w http.ResponseWriter, r *http.Request) {
 // event type is replaced, which is how the game restarts a Diva Defense or
 // Festa cycle.
 func (s *APIServer) AdminStartEvent(w http.ResponseWriter, r *http.Request) {
-	eventType := mux.Vars(r)["type"]
+	eventType := param(r, "type")
 	if err := validEventType(eventType); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_event_type", err.Error())
 		return
@@ -726,7 +729,7 @@ func (s *APIServer) AdminStartEvent(w http.ResponseWriter, r *http.Request) {
 
 // AdminStopEvent handles DELETE /v2/admin/events/{type}.
 func (s *APIServer) AdminStopEvent(w http.ResponseWriter, r *http.Request) {
-	eventType := mux.Vars(r)["type"]
+	eventType := param(r, "type")
 	if err := validEventType(eventType); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_event_type", err.Error())
 		return

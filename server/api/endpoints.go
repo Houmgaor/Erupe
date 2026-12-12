@@ -26,7 +26,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gorilla/mux"
 	"github.com/lib/pq"
 	"go.uber.org/zap"
 	"golang.org/x/crypto/bcrypt"
@@ -344,8 +343,7 @@ func (s *APIServer) DeleteCharacter(w http.ResponseWriter, r *http.Request) {
 	var charID uint32
 	if ok {
 		// V2 path: user ID from middleware, char ID from URL
-		vars := mux.Vars(r)
-		if idStr, exists := vars["id"]; exists {
+		if idStr := param(r, "id"); idStr != "" {
 			if _, err := fmt.Sscanf(idStr, "%d", &charID); err != nil {
 				writeError(w, http.StatusBadRequest, "invalid_request", "Invalid character ID")
 				return
@@ -438,8 +436,7 @@ func (s *APIServer) ExportSave(w http.ResponseWriter, r *http.Request) {
 	var charID uint32
 	if ok {
 		// V2 path: user ID from middleware, char ID from URL
-		vars := mux.Vars(r)
-		if idStr, exists := vars["id"]; exists {
+		if idStr := param(r, "id"); idStr != "" {
 			if _, err := fmt.Sscanf(idStr, "%d", &charID); err != nil {
 				writeError(w, http.StatusBadRequest, "invalid_request", "Invalid character ID")
 				return
@@ -574,7 +571,7 @@ func (s *APIServer) IssueImportToken(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var charID uint32
-	if _, err := fmt.Sscanf(mux.Vars(r)["id"], "%d", &charID); err != nil {
+	if _, err := fmt.Sscanf(param(r, "id"), "%d", &charID); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Invalid character ID")
 		return
 	}
@@ -620,7 +617,7 @@ func (s *APIServer) IssueImportToken(w http.ResponseWriter, r *http.Request) {
 // screenshot image by its token ID.
 func (s *APIServer) ScreenShotGet(w http.ResponseWriter, r *http.Request) {
 	// Get the 'id' parameter from the URL
-	token := mux.Vars(r)["id"]
+	token := param(r, "id")
 	var tokenPattern = regexp.MustCompile(`^[A-Za-z0-9]+$`)
 
 	// Without the return, a refused token fell through and still served
@@ -843,7 +840,7 @@ func (s *APIServer) ImportSave(w http.ResponseWriter, r *http.Request) {
 	userID, _ := UserIDFromContext(ctx)
 
 	var charID uint32
-	if _, err := fmt.Sscanf(mux.Vars(r)["id"], "%d", &charID); err != nil {
+	if _, err := fmt.Sscanf(param(r, "id"), "%d", &charID); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Invalid character ID")
 		return
 	}

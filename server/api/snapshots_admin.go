@@ -8,7 +8,6 @@ import (
 
 	"erupe-ce/server/channelserver"
 
-	"github.com/gorilla/mux"
 	"go.uber.org/zap"
 )
 
@@ -48,7 +47,7 @@ func snapshotJSON(snap channelserver.SavedataSnapshot) AdminSnapshot {
 
 // parseSnapshotID reads the {snapshotID} path variable.
 func parseSnapshotID(w http.ResponseWriter, r *http.Request) (int64, bool) {
-	id, err := strconv.ParseInt(mux.Vars(r)["snapshotID"], 10, 64)
+	id, err := strconv.ParseInt(param(r, "snapshotID"), 10, 64)
 	if err != nil || id <= 0 {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Invalid snapshot id")
 		return 0, false

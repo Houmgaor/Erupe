@@ -45,8 +45,11 @@ func TestKickPlayerEmptyBodyAndErrors(t *testing.T) {
 	if rr := adminRequest(t, s, http.MethodPost, "/v2/admin/players/42/kick", nil); rr.Code != http.StatusNotFound {
 		t.Errorf("absent player: status = %d, want 404", rr.Code)
 	}
-	if rr := adminRequest(t, s, http.MethodPost, "/v2/admin/players/abc/kick", nil); rr.Code != 404 {
-		t.Errorf("non-numeric id should not match the route, got %d", rr.Code)
+	// The handlers parse the id themselves and answer 400, which also covers a
+	// non-numeric wildcard: the stdlib router matches "abc" for {id} where
+	// gorilla's [0-9]+ constraint did not.
+	if rr := adminRequest(t, s, http.MethodPost, "/v2/admin/players/abc/kick", nil); rr.Code != http.StatusBadRequest {
+		t.Errorf("non-numeric id: status = %d, want 400", rr.Code)
 	}
 }
 

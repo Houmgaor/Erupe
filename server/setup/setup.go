@@ -5,9 +5,26 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/gorilla/mux"
 	"go.uber.org/zap"
 )
+
+// routes is the setup wizard's route table, shared with its tests.
+func routes(ws *wizardServer) http.Handler {
+	mux := http.NewServeMux()
+	get := func(path string, h http.HandlerFunc) { mux.HandleFunc("GET "+path, h) }
+	post := func(path string, h http.HandlerFunc) { mux.HandleFunc("POST "+path, h) }
+
+	get("/{$}", ws.handleIndex)
+	get("/api/setup/detect-ip", ws.handleDetectIP)
+	get("/api/setup/client-modes", ws.handleClientModes)
+	post("/api/setup/test-db", ws.handleTestDB)
+	post("/api/setup/init-db", ws.handleInitDB)
+	get("/api/setup/check-quests", ws.handleCheckQuests)
+	post("/api/setup/sync-quests", ws.handleSyncQuests)
+	get("/api/setup/presets", ws.handlePresets)
+	post("/api/setup/finish", ws.handleFinish)
+	return mux
+}
 
 // Run starts a temporary HTTP server serving the setup wizard.
 // It blocks until the user completes setup and config.json is written.
@@ -17,20 +34,9 @@ func Run(logger *zap.Logger, port int) error {
 		done:   make(chan struct{}),
 	}
 
-	r := mux.NewRouter()
-	r.HandleFunc("/", ws.handleIndex).Methods("GET")
-	r.HandleFunc("/api/setup/detect-ip", ws.handleDetectIP).Methods("GET")
-	r.HandleFunc("/api/setup/client-modes", ws.handleClientModes).Methods("GET")
-	r.HandleFunc("/api/setup/test-db", ws.handleTestDB).Methods("POST")
-	r.HandleFunc("/api/setup/init-db", ws.handleInitDB).Methods("POST")
-	r.HandleFunc("/api/setup/check-quests", ws.handleCheckQuests).Methods("GET")
-	r.HandleFunc("/api/setup/sync-quests", ws.handleSyncQuests).Methods("POST")
-	r.HandleFunc("/api/setup/presets", ws.handlePresets).Methods("GET")
-	r.HandleFunc("/api/setup/finish", ws.handleFinish).Methods("POST")
-
 	srv := &http.Server{
 		Addr:    fmt.Sprintf(":%d", port),
-		Handler: r,
+		Handler: routes(ws),
 	}
 
 	logger.Info("Setup wizard available",
