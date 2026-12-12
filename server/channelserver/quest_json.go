@@ -247,12 +247,12 @@ type QuestGatheringTableJSON struct {
 
 // QuestJSON is the human-readable quest definition.
 // Time values: TimeLimitMinutes is converted to frames (×30×60) in the binary.
-// Strings: encoded as UTF-8 here, converted to Shift-JIS in the binary.
+// Strings: encoded as UTF-8 here, converted to CP932 in the binary.
 type QuestJSON struct {
 	// Quest identification
 	QuestID uint16 `json:"quest_id"`
 
-	// Text (UTF-8; converted to Shift-JIS in binary).
+	// Text (UTF-8; converted to CP932 in binary).
 	//
 	// Each field accepts either a plain JSON string (single-language, treated
 	// as the value for every language) or a language-keyed object:
@@ -370,19 +370,19 @@ type QuestJSON struct {
 	FishTables           []*QuestFishTableSetJSON `json:"fish_tables,omitempty"`
 }
 
-// toShiftJIS converts a UTF-8 string to a null-terminated Shift-JIS byte slice.
+// toCP932 converts a UTF-8 string to a null-terminated CP932 byte slice.
 // Accented Latin characters are transliterated to ASCII, matching the chat and
-// mail paths; characters with no Shift-JIS or ASCII equivalent are dropped.
+// mail paths; characters with no CP932 or ASCII equivalent are dropped.
 //
 // The text is CP932, which gives Roman numerals Ⅰ–Ⅹ two codes: NEC
 // 0x8754–0x875D (what the encoder and Windows pick) and IBM 0xFA4A–0xFA53.
 // Retail quest text only uses the IBM ones, so they are written that way.
-func toShiftJIS(s string) ([]byte, error) {
+func toCP932(s string) ([]byte, error) {
 	var out []byte
 	start := 0
 	flush := func(end int) {
 		if end > start {
-			out = append(out, stringsupport.UTF8ToSJIS(s[start:end])...)
+			out = append(out, stringsupport.UTF8ToCP932(s[start:end])...)
 		}
 	}
 	for i, r := range s {

@@ -1,9 +1,9 @@
 package stringsupport
 
 // latinASCII maps Latin-1 Supplement / Latin Extended-A letters and common
-// typographic punctuation to ASCII equivalents. Shift-JIS has no accented
+// typographic punctuation to ASCII equivalents. CP932 has no accented
 // Latin letters, so server text in French, Spanish, German, etc. would
-// otherwise lose those characters. Only characters the Shift-JIS encoder
+// otherwise lose those characters. Only characters the CP932 encoder
 // rejects are looked up here; text it can already represent is left untouched.
 var latinASCII = map[rune]string{
 	// Latin-1 Supplement

@@ -11,14 +11,14 @@ import (
 // User binary expected sizes and offsets (from mhfo-hd.dll RE).
 // Types 4-5 are accepted by the server but never sent by the ZZ client.
 const (
-	userBinaryNameMaxSize = 17  // Type 1: SJIS null-terminated name
+	userBinaryNameMaxSize = 17  // Type 1: CP932 null-terminated name
 	userBinaryProfileSize = 208 // Type 2: 0xD0 — player profile
 	userBinaryEquipSize   = 384 // Type 3: 0x180 — equipment/appearance
 
 	// Type 2 profile offsets
-	profileNameOff    = 0x0C // 25-byte SJIS name
+	profileNameOff    = 0x0C // 25-byte CP932 name
 	profileNameLen    = 25
-	profileIntroOff   = 0x25 // 35-byte SJIS self-introduction
+	profileIntroOff   = 0x25 // 35-byte CP932 self-introduction
 	profileIntroLen   = 35
 	profileGuildIDOff = 0x48 // u32 guild ID
 
@@ -77,7 +77,7 @@ func logUserBinaryFields(s *Session, binaryType uint8, data []byte) {
 	}
 }
 
-// logUserBinaryName parses type 1: character name (SJIS, null-terminated).
+// logUserBinaryName parses type 1: character name (CP932, null-terminated).
 func logUserBinaryName(s *Session, data []byte) {
 	if len(data) == 0 {
 		s.logger.Warn("User binary type 1 (name): empty payload",
@@ -92,7 +92,7 @@ func logUserBinaryName(s *Session, data []byte) {
 			zap.Uint32("charID", s.charID),
 		)
 	}
-	name := stringsupport.SJISToUTF8Lossy(bfutil.UpToNull(data))
+	name := stringsupport.CP932ToUTF8Lossy(bfutil.UpToNull(data))
 	s.logger.Info("User binary type 1 (name)",
 		zap.String("name", name),
 		zap.Int("size", len(data)),
@@ -111,10 +111,10 @@ func logUserBinaryProfile(s *Session, data []byte) {
 		return
 	}
 	nameBytes := bfutil.UpToNull(data[profileNameOff : profileNameOff+profileNameLen])
-	name := stringsupport.SJISToUTF8Lossy(nameBytes)
+	name := stringsupport.CP932ToUTF8Lossy(nameBytes)
 
 	introBytes := bfutil.UpToNull(data[profileIntroOff : profileIntroOff+profileIntroLen])
-	intro := stringsupport.SJISToUTF8Lossy(introBytes)
+	intro := stringsupport.CP932ToUTF8Lossy(introBytes)
 
 	guildID := binary.BigEndian.Uint32(data[profileGuildIDOff : profileGuildIDOff+4])
 

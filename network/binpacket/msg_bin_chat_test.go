@@ -136,7 +136,7 @@ func TestMsgBinChat_Parse(t *testing.T) {
 				0x00, 0x00, // Flags
 				0x00, 0x08, // lenSenderName (8)
 				0x00, 0x06, // lenMessage (6)
-				// Message: "Hello" + null terminator (SJIS compatible ASCII)
+				// Message: "Hello" + null terminator (CP932 compatible ASCII)
 				0x48, 0x65, 0x6C, 0x6C, 0x6F, 0x00,
 				// SenderName: "Player1" + null terminator
 				0x50, 0x6C, 0x61, 0x79, 0x65, 0x72, 0x31, 0x00,

@@ -21,10 +21,10 @@ import (
 // content (quest text, scenario strings, mail templates, ...) per session
 // without breaking any existing single-language JSON file.
 //
-// Encoding note: strings that end up on the wire as Shift-JIS (quest text,
-// scenario strings) are encoded through stringsupport.UTF8ToSJIS, which
+// Encoding note: strings that end up on the wire as CP932 (quest text,
+// scenario strings) are encoded through stringsupport.UTF8ToCP932, which
 // transliterates Latin-extended characters commonly used in European languages
-// (é→e, ñ→n, ß→ss, œ→oe, ...) to ASCII. Characters with neither a Shift-JIS nor
+// (é→e, ñ→n, ß→ss, œ→oe, ...) to ASCII. Characters with neither a CP932 nor
 // an ASCII equivalent are dropped. Authors can therefore write French/Spanish/
 // German text naturally, but accents will not be visible in-game because the
 // Frontier client font has no accented Latin glyphs.
@@ -70,9 +70,9 @@ func (l LocalizedString) Lengths(fallback string) (fallbackLen, maxLen int) {
 }
 
 // wireLength is the encoded byte length of a value on the channel wire, where
-// strings are Shift-JIS.
+// strings are CP932.
 func wireLength(s string) int {
-	return len(stringsupport.UTF8ToSJIS(s))
+	return len(stringsupport.UTF8ToCP932(s))
 }
 
 // UnmarshalJSON accepts either a JSON string or a JSON object.
@@ -107,7 +107,7 @@ func (l LocalizedString) MarshalJSON() ([]byte, error) {
 //
 // Returns "" only when nothing is set — callers that need a non-empty value
 // for binary serialization should treat that as an empty quest string, which
-// the existing toShiftJIS encoder already accepts.
+// the existing toCP932 encoder already accepts.
 func (l LocalizedString) Resolve(lang string) string {
 	if l.values == nil {
 		return l.plain

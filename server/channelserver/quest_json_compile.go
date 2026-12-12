@@ -101,7 +101,7 @@ func CompileQuestJSON(data []byte, lang string) ([]byte, error) {
 		q.SuccessCond, q.FailCond, q.Contractor, q.Description}
 	sjisTexts := make([][]byte, len(texts))
 	for i, t := range texts {
-		b, err := toShiftJIS(t.Resolve(lang))
+		b, err := toCP932(t.Resolve(lang))
 		if err != nil {
 			return nil, err
 		}
@@ -393,7 +393,7 @@ func CompileQuestJSON(data []byte, lang string) ([]byte, error) {
 	}
 	out.u32(0)
 	for i, m := range messages {
-		b, err := toShiftJIS(m)
+		b, err := toCP932(m)
 		if err != nil {
 			return nil, fmt.Errorf("message %d: %w", i, err)
 		}

@@ -284,7 +284,7 @@ func TestBuildCastBinaryPacket(t *testing.T) {
 	}
 }
 
-// TestBuildChatPayload verifies the MsgBinChat inner binary layout and SJIS encoding.
+// TestBuildChatPayload verifies the MsgBinChat inner binary layout and CP932 encoding.
 func TestBuildChatPayload(t *testing.T) {
 	chatType := uint8(1)
 	message := "Hello"
@@ -304,11 +304,11 @@ func TestBuildChatPayload(t *testing.T) {
 	}
 	nameLen := bf.ReadUint16()
 	msgLen := bf.ReadUint16()
-	// "Hello" in ASCII/SJIS = 5 bytes + 1 null = 6
+	// "Hello" in ASCII/CP932 = 5 bytes + 1 null = 6
 	if msgLen != 6 {
 		t.Fatalf("messageLen: got %d, want 6", msgLen)
 	}
-	// "TestUser" in ASCII/SJIS = 8 bytes + 1 null = 9
+	// "TestUser" in ASCII/CP932 = 8 bytes + 1 null = 9
 	if nameLen != 9 {
 		t.Fatalf("senderNameLen: got %d, want 9", nameLen)
 	}

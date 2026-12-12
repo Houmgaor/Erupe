@@ -28,7 +28,7 @@ const scenarioChunkSizeLimit = 0x8000
 // ── JSON schema types ────────────────────────────────────────────────────────
 
 // ScenarioJSON is the open, human-editable representation of a scenario .bin file.
-// Strings are stored as UTF-8; the compiler converts to/from Shift-JIS.
+// Strings are stored as UTF-8; the compiler converts to/from CP932.
 //
 // Container layout (big-endian sizes):
 //
@@ -76,7 +76,7 @@ type ScenarioChunk1JSON struct {
 //	@6: u8   MetaSize (byte length of the metadata block; 0x14 for chunk0, 0x2C for chunk1)
 //	@7: u8   Unknown2 (purpose unconfirmed; preserved round-trip)
 //	[MetaSize bytes: opaque metadata — see docs/scenario-format.md for field breakdown]
-//	[null-terminated Shift-JIS strings, one per entry]
+//	[null-terminated CP932 strings, one per entry]
 //	[0xFF end-of-strings sentinel]
 //
 // Chunk0 metadata (MetaSize=0x14, 10×u16 LE):
@@ -146,7 +146,7 @@ type ScenarioSubheaderJSON struct {
 }
 
 // ScenarioInlineEntry is one entry in an inline-format chunk0.
-// Format on wire: {u8 index}{Shift-JIS string}{0x00}.
+// Format on wire: {u8 index}{CP932 string}{0x00}.
 //
 // Text accepts either a plain string or a language-keyed object; see
 // LocalizedString.
@@ -416,11 +416,11 @@ func scenarioStringRoundTrips(raw []byte) (string, bool) {
 	if len(raw) == 0 {
 		return "", true
 	}
-	text, err := scenarioDecodeShiftJIS(raw)
+	text, err := scenarioDecodeCP932(raw)
 	if err != nil {
 		return "", false
 	}
-	if !bytes.Equal(stringsupport.UTF8ToSJIS(text), raw) {
+	if !bytes.Equal(stringsupport.UTF8ToCP932(text), raw) {
 		return text, false
 	}
 	return text, true
@@ -547,7 +547,7 @@ func compileScenarioSubheader(sh *ScenarioSubheaderJSON, lang string) ([]byte, e
 		if i < len(sh.Strings) {
 			text = sh.Strings[i].Resolve(lang)
 		}
-		sjis, err := scenarioEncodeShiftJIS(text)
+		sjis, err := scenarioEncodeCP932(text)
 		if err != nil {
 			return nil, err
 		}
@@ -609,7 +609,7 @@ func compileScenarioInline(entries []ScenarioInlineEntry, lang string) ([]byte, 
 			buf.WriteByte(0x00)
 			continue
 		}
-		sjis, err := scenarioEncodeShiftJIS(e.Text.Resolve(lang))
+		sjis, err := scenarioEncodeCP932(e.Text.Resolve(lang))
 		if err != nil {
 			return nil, err
 		}
@@ -630,18 +630,18 @@ func compileScenarioRawChunk(rc *ScenarioRawChunkJSON) ([]byte, error) {
 
 // ── String helpers ───────────────────────────────────────────────────────────
 
-// scenarioDecodeShiftJIS converts a raw Shift-JIS byte slice to UTF-8 string.
-func scenarioDecodeShiftJIS(b []byte) (string, error) {
+// scenarioDecodeCP932 converts a raw CP932 byte slice to UTF-8 string.
+func scenarioDecodeCP932(b []byte) (string, error) {
 	dec := japanese.ShiftJIS.NewDecoder()
 	out, _, err := transform.Bytes(dec, b)
 	if err != nil {
-		return "", fmt.Errorf("shift-jis decode: %w", err)
+		return "", fmt.Errorf("cp932 decode: %w", err)
 	}
 	return string(out), nil
 }
 
-// scenarioEncodeShiftJIS converts a UTF-8 string to a null-terminated Shift-JIS
+// scenarioEncodeCP932 converts a UTF-8 string to a null-terminated CP932
 // byte slice. Accented Latin characters are transliterated to ASCII.
-func scenarioEncodeShiftJIS(s string) ([]byte, error) {
-	return append(stringsupport.UTF8ToSJIS(s), 0x00), nil
+func scenarioEncodeCP932(s string) ([]byte, error) {
+	return append(stringsupport.UTF8ToCP932(s), 0x00), nil
 }

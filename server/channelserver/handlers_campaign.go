@@ -127,8 +127,8 @@ func handleMsgMhfEnumerateCampaign(s *Session, p mhfpacket.MHFPacket) {
 	for _, category := range categories {
 		bf.WriteUint16(category.ID)
 		bf.WriteUint8(category.Type)
-		xTitle := stringsupport.UTF8ToSJIS(category.Title.Resolve(s.Lang()))
-		xDescription := stringsupport.UTF8ToSJIS(category.Description.Resolve(s.Lang()))
+		xTitle := stringsupport.UTF8ToCP932(category.Title.Resolve(s.Lang()))
+		xDescription := stringsupport.UTF8ToCP932(category.Description.Resolve(s.Lang()))
 		bf.WriteUint8(uint8(len(xTitle)))
 		bf.WriteUint8(uint8(len(xDescription)))
 		bf.WriteBytes(xTitle)

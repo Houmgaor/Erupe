@@ -283,7 +283,7 @@ func TestAllFunctions_NullTermination(t *testing.T) {
 }
 
 func TestTransform_JapaneseCharacters(t *testing.T) {
-	// Test with Japanese characters that should be transformed to Shift-JIS
+	// Test with Japanese characters that should be transformed to CP932
 	bf := byteframe.NewByteFrame()
 	testString := "テスト" // "Test" in Japanese katakana
 
@@ -296,8 +296,8 @@ func TestTransform_JapaneseCharacters(t *testing.T) {
 		t.Error("Transformed Japanese string should have non-zero length")
 	}
 
-	// The transformed Shift-JIS should be different length than UTF-8
-	// UTF-8: 9 bytes (3 chars * 3 bytes each), Shift-JIS: 6 bytes (3 chars * 2 bytes each) + 1 null
+	// The transformed CP932 should be different length than UTF-8
+	// UTF-8: 9 bytes (3 chars * 3 bytes each), CP932: 6 bytes (3 chars * 2 bytes each) + 1 null
 	data := bf.ReadBytes(uint(length))
 	if data[len(data)-1] != 0 {
 		t.Error("Transformed string should end with null terminator")

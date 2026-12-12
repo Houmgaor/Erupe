@@ -61,7 +61,7 @@ func (r *questReader) bytes(off, n int) []byte {
 	return r.d[off : off+n]
 }
 
-// sjis reads a null-terminated Shift-JIS string.
+// sjis reads a null-terminated CP932 string.
 func (r *questReader) sjis(off int) (string, error) {
 	if off < 0 || off >= len(r.d) {
 		return "", fmt.Errorf("string offset 0x%X out of bounds", off)
@@ -75,7 +75,7 @@ func (r *questReader) sjis(off int) (string, error) {
 	}
 	utf8, _, err := transform.Bytes(japanese.ShiftJIS.NewDecoder(), r.d[off:end])
 	if err != nil {
-		return "", fmt.Errorf("shift-jis decode at 0x%X: %w", off, err)
+		return "", fmt.Errorf("cp932 decode at 0x%X: %w", off, err)
 	}
 	return string(utf8), nil
 }

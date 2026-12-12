@@ -1190,7 +1190,7 @@ var localizedQuestJSON = `{
 	"stages": [{"stage_id": 2}]
 }`
 
-// extractQuestTitle reads the first Shift-JIS null-terminated string pointed
+// extractQuestTitle reads the first CP932 null-terminated string pointed
 // to by the QuestText pointer table and decodes it back to UTF-8. This lets
 // the test verify which language variant the compiler selected without
 // replicating the full binary layout.

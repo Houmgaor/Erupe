@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestUTF8ToSJIS(t *testing.T) {
+func TestUTF8ToCP932(t *testing.T) {
 	tests := []struct {
 		name  string
 		input string
@@ -21,31 +21,31 @@ func TestUTF8ToSJIS(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := UTF8ToSJIS(tt.input)
+			result := UTF8ToCP932(tt.input)
 			if len(result) == 0 && len(tt.input) > 0 {
-				t.Error("UTF8ToSJIS returned empty result for non-empty input")
+				t.Error("UTF8ToCP932 returned empty result for non-empty input")
 			}
 		})
 	}
 }
 
-func TestSJISToUTF8(t *testing.T) {
-	// Test ASCII characters (which are the same in SJIS and UTF-8)
+func TestCP932ToUTF8(t *testing.T) {
+	// Test ASCII characters (which are the same in CP932 and UTF-8)
 	asciiBytes := []byte("Hello World")
-	result, err := SJISToUTF8(asciiBytes)
+	result, err := CP932ToUTF8(asciiBytes)
 	if err != nil {
-		t.Fatalf("SJISToUTF8() unexpected error: %v", err)
+		t.Fatalf("CP932ToUTF8() unexpected error: %v", err)
 	}
 	if result != "Hello World" {
-		t.Errorf("SJISToUTF8() = %q, want %q", result, "Hello World")
+		t.Errorf("CP932ToUTF8() = %q, want %q", result, "Hello World")
 	}
 }
 
-func TestUTF8ToSJIS_RoundTrip(t *testing.T) {
+func TestUTF8ToCP932_RoundTrip(t *testing.T) {
 	// Test round-trip conversion for ASCII
 	original := "Hello World 123"
-	sjis := UTF8ToSJIS(original)
-	back, _ := SJISToUTF8(sjis)
+	sjis := UTF8ToCP932(original)
+	back, _ := CP932ToUTF8(sjis)
 
 	if back != original {
 		t.Errorf("Round-trip failed: got %q, want %q", back, original)
@@ -461,28 +461,28 @@ func BenchmarkCSVElems(b *testing.B) {
 	}
 }
 
-func TestSJISToUTF8Lossy(t *testing.T) {
-	// Valid SJIS (ASCII subset) decodes correctly.
-	got := SJISToUTF8Lossy([]byte("Hello"))
+func TestCP932ToUTF8Lossy(t *testing.T) {
+	// Valid CP932 (ASCII subset) decodes correctly.
+	got := CP932ToUTF8Lossy([]byte("Hello"))
 	if got != "Hello" {
-		t.Errorf("SJISToUTF8Lossy(valid) = %q, want %q", got, "Hello")
+		t.Errorf("CP932ToUTF8Lossy(valid) = %q, want %q", got, "Hello")
 	}
 
-	// Truncated multi-byte SJIS sequence (lead byte 0x82 without trail byte)
+	// Truncated multi-byte CP932 sequence (lead byte 0x82 without trail byte)
 	// does not panic and returns some result (lossy).
-	got = SJISToUTF8Lossy([]byte{0x82})
+	got = CP932ToUTF8Lossy([]byte{0x82})
 	_ = got // must not panic
 
 	// Nil input returns empty string.
-	got = SJISToUTF8Lossy(nil)
+	got = CP932ToUTF8Lossy(nil)
 	if got != "" {
-		t.Errorf("SJISToUTF8Lossy(nil) = %q, want %q", got, "")
+		t.Errorf("CP932ToUTF8Lossy(nil) = %q, want %q", got, "")
 	}
 }
 
-func TestUTF8ToSJIS_UnsupportedCharacters(t *testing.T) {
-	// Regression test for PR #116: Characters outside the Shift-JIS range
-	// (e.g. Lenny face, cuneiform) previously caused a panic in UTF8ToSJIS,
+func TestUTF8ToCP932_UnsupportedCharacters(t *testing.T) {
+	// Regression test for PR #116: Characters outside the CP932 range
+	// (e.g. Lenny face, cuneiform) previously caused a panic in UTF8ToCP932,
 	// crashing the server when relayed from Discord.
 	tests := []struct {
 		name  string
@@ -503,19 +503,19 @@ func TestUTF8ToSJIS_UnsupportedCharacters(t *testing.T) {
 			// Must not panic - the old code would panic here
 			defer func() {
 				if r := recover(); r != nil {
-					t.Errorf("UTF8ToSJIS panicked on input %q: %v", tt.input, r)
+					t.Errorf("UTF8ToCP932 panicked on input %q: %v", tt.input, r)
 				}
 			}()
-			result := UTF8ToSJIS(tt.input)
+			result := UTF8ToCP932(tt.input)
 			if result == nil {
-				t.Error("UTF8ToSJIS returned nil")
+				t.Error("UTF8ToCP932 returned nil")
 			}
 		})
 	}
 }
 
-func TestUTF8ToSJIS_PreservesValidContent(t *testing.T) {
-	// Verify that valid Shift-JIS content is preserved when mixed with
+func TestUTF8ToCP932_PreservesValidContent(t *testing.T) {
+	// Verify that valid CP932 content is preserved when mixed with
 	// unsupported characters.
 	tests := []struct {
 		name     string
@@ -530,17 +530,17 @@ func TestUTF8ToSJIS_PreservesValidContent(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			sjis := UTF8ToSJIS(tt.input)
-			roundTripped, _ := SJISToUTF8(sjis)
+			sjis := UTF8ToCP932(tt.input)
+			roundTripped, _ := CP932ToUTF8(sjis)
 			if roundTripped != tt.expected {
-				t.Errorf("UTF8ToSJIS(%q) round-tripped to %q, want %q", tt.input, roundTripped, tt.expected)
+				t.Errorf("UTF8ToCP932(%q) round-tripped to %q, want %q", tt.input, roundTripped, tt.expected)
 			}
 		})
 	}
 }
 
 func TestToNGWord_UnsupportedCharacters(t *testing.T) {
-	// ToNGWord also calls UTF8ToSJIS internally, so it must not panic either.
+	// ToNGWord also calls UTF8ToCP932 internally, so it must not panic either.
 	inputs := []string{"( ͡° ͜ʖ ͡°)", "🎮", "Hello 🎮 World"}
 	for _, input := range inputs {
 		t.Run(input, func(t *testing.T) {
@@ -554,7 +554,7 @@ func TestToNGWord_UnsupportedCharacters(t *testing.T) {
 	}
 }
 
-func TestUTF8ToSJIS_LatinFold(t *testing.T) {
+func TestUTF8ToCP932_LatinFold(t *testing.T) {
 	tests := []struct {
 		name     string
 		input    string
@@ -580,13 +580,13 @@ func TestUTF8ToSJIS_LatinFold(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			sjis := UTF8ToSJIS(tt.input)
-			roundTripped, err := SJISToUTF8(sjis)
+			sjis := UTF8ToCP932(tt.input)
+			roundTripped, err := CP932ToUTF8(sjis)
 			if err != nil {
-				t.Fatalf("SJISToUTF8(%v) error: %v", sjis, err)
+				t.Fatalf("CP932ToUTF8(%v) error: %v", sjis, err)
 			}
 			if roundTripped != tt.expected {
-				t.Errorf("UTF8ToSJIS(%q) round-tripped to %q, want %q", tt.input, roundTripped, tt.expected)
+				t.Errorf("UTF8ToCP932(%q) round-tripped to %q, want %q", tt.input, roundTripped, tt.expected)
 			}
 		})
 	}
@@ -594,28 +594,28 @@ func TestUTF8ToSJIS_LatinFold(t *testing.T) {
 
 func TestPaddedString_LatinFold(t *testing.T) {
 	result := PaddedString("Téléportation", 32, true)
-	got, err := SJISToUTF8(bytes.TrimRight(result, "\x00"))
+	got, err := CP932ToUTF8(bytes.TrimRight(result, "\x00"))
 	if err != nil {
-		t.Fatalf("SJISToUTF8 error: %v", err)
+		t.Fatalf("CP932ToUTF8 error: %v", err)
 	}
 	if got != "Teleportation" {
 		t.Errorf("PaddedString() = %q, want %q", got, "Teleportation")
 	}
 }
 
-func BenchmarkUTF8ToSJIS(b *testing.B) {
+func BenchmarkUTF8ToCP932(b *testing.B) {
 	text := "Hello World テスト"
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		_ = UTF8ToSJIS(text)
+		_ = UTF8ToCP932(text)
 	}
 }
 
-func BenchmarkSJISToUTF8(b *testing.B) {
+func BenchmarkCP932ToUTF8(b *testing.B) {
 	text := []byte("Hello World")
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		_, _ = SJISToUTF8(text)
+		_, _ = CP932ToUTF8(text)
 	}
 }
 

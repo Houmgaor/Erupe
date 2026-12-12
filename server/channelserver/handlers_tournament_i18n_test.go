@@ -11,7 +11,7 @@ import (
 )
 
 // pascalStringAt reads a uint8-length-prefixed, null-terminated string from
-// data at offset and returns it decoded from Shift-JIS together with the
+// data at offset and returns it decoded from CP932 together with the
 // offset of the next field.
 func pascalStringAt(t *testing.T, data []byte, offset int) (string, int) {
 	t.Helper()
@@ -27,7 +27,7 @@ func pascalStringAt(t *testing.T, data []byte, offset int) (string, int) {
 	if len(raw) > 0 && raw[len(raw)-1] == 0 {
 		raw = raw[:len(raw)-1]
 	}
-	out, err := stringsupport.SJISToUTF8(raw)
+	out, err := stringsupport.CP932ToUTF8(raw)
 	if err != nil {
 		t.Fatalf("decode string at %d: %v", offset, err)
 	}
@@ -77,7 +77,7 @@ func TestHandleMsgMhfInfoTournament_LocalizedNames(t *testing.T) {
 	}
 	// The cup description is a uint16-length string.
 	descLen := int(binary.BigEndian.Uint16(data[off:]))
-	desc, err := stringsupport.SJISToUTF8(data[off+2 : off+2+descLen-1])
+	desc, err := stringsupport.CP932ToUTF8(data[off+2 : off+2+descLen-1])
 	if err != nil {
 		t.Fatalf("decode description: %v", err)
 	}
